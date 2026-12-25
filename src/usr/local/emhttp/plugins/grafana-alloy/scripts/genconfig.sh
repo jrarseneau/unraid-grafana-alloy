@@ -158,21 +158,29 @@ EOF
       targets+="    {\"__path__\" = \"$(aq "$p")\", \"job\" = \"$(aq "$(cfg SYSTEM_JOB)")\"},
 "
     done
-    local src="local.file_match.plugin_system_logs.targets" filter=""
+    # Always drop this plugin's own log (shipping it would feed Alloy its own errors back when
+    # Loki is unreachable); the user's exclude regex is applied on top.
+    local own=${LOGFILE//./[.]} userex=""
     if [ -n "$(cfg SYSTEM_EXCLUDE)" ]; then
-      filter="
-discovery.relabel \"plugin_system_logs\" {
-  targets = local.file_match.plugin_system_logs.targets
-
+      userex="
   rule {
     source_labels = [\"__path__\"]
     regex         = \"$(aq "$(cfg SYSTEM_EXCLUDE)")\"
     action        = \"drop\"
   }
-}
 "
-      src="discovery.relabel.plugin_system_logs.output"
     fi
+    local src="discovery.relabel.plugin_system_logs.output" filter="
+discovery.relabel \"plugin_system_logs\" {
+  targets = local.file_match.plugin_system_logs.targets
+
+  rule {
+    source_labels = [\"__path__\"]
+    regex         = \"$(aq "$own")\"
+    action        = \"drop\"
+  }
+$userex}
+"
     local tail=false; [ "$(cfg SYSTEM_TAIL_FROM_END)" = yes ] && tail=true
     local drop=""
     if [ "$(cfg SYSTEM_DROP_OLDER_HOURS)" != 0 ]; then
@@ -268,8 +276,18 @@ prometheus.exporter.unix "plugin_local" {
   disable_collectors = ["mdadm"]
 }
 
+// the exporter pre-sets job="integrations/unix"; job_name alone does not override it
+discovery.relabel "plugin_node" {
+  targets = prometheus.exporter.unix.plugin_local.targets
+
+  rule {
+    target_label = "job"
+    replacement  = "$(aq "$(cfg SYSTEM_METRICS_JOB)")"
+  }
+}
+
 prometheus.scrape "plugin_node" {
-  targets         = prometheus.exporter.unix.plugin_local.targets
+  targets         = discovery.relabel.plugin_node.output
   forward_to      = [prometheus.remote_write.default.receiver]
   scrape_interval = "$(cfg SCRAPE_INTERVAL)"
   job_name        = "$(aq "$(cfg SYSTEM_METRICS_JOB)")"
@@ -284,8 +302,18 @@ prometheus.exporter.cadvisor "plugin_docker" {
   store_container_labels = true
 }
 
+// the exporter pre-sets job="integrations/cadvisor"; job_name alone does not override it
+discovery.relabel "plugin_cadvisor" {
+  targets = prometheus.exporter.cadvisor.plugin_docker.targets
+
+  rule {
+    target_label = "job"
+    replacement  = "$(aq "$(cfg DOCKER_METRICS_JOB)")"
+  }
+}
+
 prometheus.scrape "plugin_cadvisor" {
-  targets         = prometheus.exporter.cadvisor.plugin_docker.targets
+  targets         = discovery.relabel.plugin_cadvisor.output
   forward_to      = [prometheus.remote_write.default.receiver]
   scrape_interval = "$(cfg SCRAPE_INTERVAL)"
   job_name        = "$(aq "$(cfg DOCKER_METRICS_JOB)")"
