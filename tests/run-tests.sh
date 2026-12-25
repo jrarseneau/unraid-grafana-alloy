@@ -34,9 +34,16 @@ setcfg() { # key=value ...  (writes a full cfg from defaults + overrides)
     sed -i "/^$k=/d" "$CFGF"; printf '%s="%s"\n' "$k" "$v" >> "$CFGF"
   done
 }
+# A throwaway container that logs continuously, so the docker-log path is tested without depending on the host.
+DOCKER_TEST=""
+cleanup_docker() { docker rm -f alloy-plugin-test >/dev/null 2>&1; }
+if docker info >/dev/null 2>&1; then
+  cleanup_docker
+  if docker run -d --name alloy-plugin-test busybox sh -c 'while true; do echo docker-test-line-$RANDOM; sleep 1; done' >/dev/null 2>&1; then DOCKER_TEST=1; trap cleanup_docker EXIT; fi
+fi
 # Test host runs rootless Docker; point the plugin at its socket (the plugin default is /var/run/docker.sock).
 [ -S "/run/user/$(id -u)/docker.sock" ] && export ALLOY_DOCKER_SOCK="/run/user/$(id -u)/docker.sock"
-BASE=(SERVICE=yes LOKI_URL=http://127.0.0.1:3199/loki/api/v1/push HTTP_LISTEN=127.0.0.1:12399 DATA_DIR="$SB/data")
+BASE=(SERVICE=yes LOKI_URL=http://127.0.0.1:3199/loki/api/v1/push HTTP_LISTEN=127.0.0.1:12399 DATA_DIR="$SB/data" SECRETS_DIR="$SB/secrets")
 
 echo "== 1. settings validation"
 . "$SRC/scripts/common.sh"
@@ -107,7 +114,7 @@ class H(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         n = int(self.headers.get("Content-Length", 0)); body = self.rfile.read(n)
         with open(sb + "/loki-bodies.bin", "ab") as f: f.write(body + b"\n--END--\n")
-        with open(sb + "/loki-posts.log", "a") as f: f.write(self.path + "\n")
+        with open(sb + "/loki-posts.log", "a") as f: f.write("%s auth=%s org=%s\n" % (self.path, self.headers.get("Authorization", "-"), self.headers.get("X-Scope-OrgID", "-")))
         self.send_response(204); self.end_headers()
 http.server.ThreadingHTTPServer(("127.0.0.1", 3199), H).serve_forever()
 PY
@@ -128,7 +135,6 @@ import socket
 s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 s.sendto(b"<14>Dec 24 19:00:00 udm-test sshd[1]: plugin-syslog-test", ("127.0.0.1", 5514))
 PY
-docker ps >/dev/null 2>&1 && docker logs --tail 1 obs-sync >/dev/null 2>&1
 sleep 12
 python3 -I "$HERE/tests/decode_bodies.py" "$SB/loki-bodies.bin" > "$SB/loki-decoded.txt" 2>&1
 BODIES="$SB/loki-decoded.txt"
@@ -140,9 +146,9 @@ grep -aq 'job="system"' "$BODIES" && grep -aq 'log_file="fake"' "$BODIES" && ok 
 grep -aq 'host="testhost"' "$BODIES" && ok "host external label present" || bad "host label missing"
 grep -aq 'plugin-syslog-test' "$BODIES" && ok "syslog listener message shipped" || bad "syslog message missing"
 grep -aq 'source_host="udm-test"' "$BODIES" && grep -aq 'app="sshd"' "$BODIES" && grep -aq 'job="syslog"' "$BODIES" && ok "syslog source_host/app/job labels" || bad "syslog labels missing"
-if docker ps -q 2>/dev/null | grep -q .; then
-  grep -aq 'container="obs-sync"' "$BODIES" && grep -aq 'job="docker"' "$BODIES" && ok "docker logs shipped with container/job labels" || bad "docker logs missing"
-else echo "  SKIP  docker (no containers)"; fi
+if [ -n "$DOCKER_TEST" ]; then
+  grep -aq 'container="alloy-plugin-test"' "$BODIES" && grep -aq 'job="docker"' "$BODIES" && grep -aq 'docker-test-line' "$BODIES" && ok "docker logs shipped with container/job labels" || bad "docker logs missing"
+else echo "  SKIP  docker logs (no usable docker)"; fi
 P1=$(cat "$SB/alloy.pid")
 check "reload works"                               "$RC" reload
 check "still same PID after reload"                test "$(cat "$SB/alloy.pid")" = "$P1"
@@ -198,9 +204,11 @@ grep -aq 'job="unraid/system"' "$D"            && ok "custom system job label"  
 grep -aq 'log_file="nginx"' "$D" && grep -aq 'log_file="syslog"' "$D" && ok "log_file derived per file from a glob" || bad "per-file log_file labels missing"
 grep -aq 'nginx-log-content-OK' "$D" && grep -aq 'plain-syslog-content-OK' "$D" && ok "glob files shipped from start of file (tail_from_end=no)" || bad "glob content missing"
 ! grep -aq 'MUST-NOT' "$D"                     && ok "rotated/gz/btmp files excluded by regex"  || bad "excluded file content leaked"
-grep -aq 'job="docker/containers"' "$D"        && ok "custom docker job label"                  || bad "docker job missing"
-grep -aq 'app="obs-sync"' "$D"                 && ok "docker app label"                         || bad "app label missing"
+[ -z "$DOCKER_TEST" ] || { grep -aq 'job="docker/containers"' "$D" && ok "custom docker job label" || bad "docker job missing"; }
+if [ -n "$DOCKER_TEST" ]; then
+grep -aq 'app="alloy-plugin-test"' "$D"        && ok "docker app label"                         || bad "app label missing"
 grep -aq 'image="' "$D"                        && ok "docker image label"                       || bad "image label missing"
+fi
 grep -q '/api/v1/write' "$SB/loki-posts.log"   && ok "metrics remote_write posted"              || bad "no metrics push"
 grep -aq 'job="legacy"\|legacy' "$D"           && ok "custom fragment forwards to prometheus.remote_write.default" || bad "legacy fragment metrics missing"
 ! grep -qi 'is a directory' "$SB/grafana-alloy.log"    && ok "directories matched by the glob do not error" || bad "directory read error in alloy.log"
@@ -214,6 +222,97 @@ nocheck "HOST_LABEL_NAME starting with digit rejected" v HOST_LABEL_NAME=1host
 nocheck "EXTRA_LABELS with quote rejected"             v 'EXTRA_LABELS=a=b"c'
 nocheck "SYSTEM_EXCLUDE with backslash rejected"       v 'SYSTEM_EXCLUDE=a\.b'
 nocheck "SYSTEM_EXCLUDE with brace rejected"           v 'SYSTEM_EXCLUDE=a{2}'
+
+echo "== 6. secrets, auth/tenant/TLS, fragment manager, log sources"
+SECD="$SB/secrets"
+printf 'p@ss' | "$RC" secret-set loki-password >/dev/null && ok "secret-set stores a secret" || bad "secret-set failed"
+[ "$(stat -c %a "$SECD/loki-password")" = 600 ] && [ "$(stat -c %a "$SECD")" = 700 ] && ok "secret file mode 600, dir 700" || bad "secret permissions wrong"
+[ "$(cat "$SECD/loki-password")" = 'p@ss' ] && ok "secret stored exactly (no trailing newline)" || bad "secret content wrong"
+setcfg "${BASE[@]}"; "$RC" secret-status | grep -q '"loki-password":true' && "$RC" secret-status | grep -q '"loki-token":false' && ok "secret-status reports set/unset" || bad "secret-status wrong"
+nocheck "unknown secret name rejected"            bash -c "printf x | '$RC' secret-set evil-name"
+nocheck "path-traversal secret name rejected"     bash -c "printf x | '$RC' secret-set ../../etc/passwd"
+nocheck "multi-line secret rejected"              bash -c "printf 'a\nb' | '$RC' secret-set loki-token"
+nocheck "oversize secret rejected"                bash -c "head -c 5000 /dev/zero | tr '\0' a | '$RC' secret-set loki-token"
+[ ! -e "$SECD/loki-token" ] && ok "rejected secrets leave no file" || bad "rejected secret left a file"
+nocheck "bearer auth without token refused"       gen LOKI_AUTH=bearer
+nocheck "basic auth without user refused"         gen LOKI_AUTH=basic
+check  "basic auth config validates"              gen LOKI_AUTH=basic LOKI_USER=bob LOKI_TENANT=lab
+grep -q 'password_file' "$SB/gen/00-base.alloy" && ! grep -q 'p@ss' "$SB/gen/00-base.alloy" && ok "generated config references the secret file, never its value" || bad "secret leaked into generated config"
+printf 'tok123' | "$RC" secret-set loki-token >/dev/null
+check  "bearer auth config validates"             gen LOKI_AUTH=bearer
+check  "tenant + TLS skip + CA file validate"     gen LOKI_TENANT=t1 LOKI_TLS_SKIP_VERIFY=yes LOKI_CA_FILE=/etc/ssl/certs/ca-certificates.crt
+printf 'mpass' | "$RC" secret-set metrics-password >/dev/null; printf 'mtok' | "$RC" secret-set metrics-token >/dev/null
+check  "metrics basic auth + tenant validate"     gen METRICS_URL=http://m:8428/api/v1/write METRICS_AUTH=basic METRICS_USER=u METRICS_TENANT=mt SYSTEM_METRICS=yes
+nocheck "metrics bearer w/o token refused (after clear)" bash -c "'$RC' secret-clear metrics-token >/dev/null; . '$SRC/scripts/common.sh'; ALLOY_SKIP_ARRAY=1; cp '$SRC/default.cfg' '$CFGF'; printf 'LOKI_URL=\"http://x:3100/loki/api/v1/push\"\nSECRETS_DIR=\"$SB/secrets\"\nMETRICS_URL=\"http://m/api/v1/write\"\nMETRICS_AUTH=\"bearer\"\n' >> '$CFGF'; '$SRC/scripts/genconfig.sh' '$SB/gen2'"
+printf 'mtok' | "$RC" secret-clear metrics-token >/dev/null; printf 'mtok' | "$RC" secret-set metrics-token >/dev/null
+
+# ---- fragment manager (backend) ----
+setcfg "${BASE[@]}"
+FOK='loki.process "frag_ok" {
+  forward_to = [loki.write.default.receiver]
+  stage.static_labels { values = { a = "b" } }
+}'
+printf '%s\n' "$FOK" | "$RC" frag-save ok.alloy >/dev/null && [ -f "$SB/boot/custom/ok.alloy" ] && ok "valid fragment saved" || bad "valid fragment not saved"
+printf 'loki.write "x" { bogus = 1 }\n' | "$RC" frag-save bad.alloy >/dev/null 2>&1; [ ! -f "$SB/boot/custom/bad.alloy" ] && ok "invalid fragment NOT written" || bad "invalid fragment was written"
+printf 'loki.write "x" { bogus = 1 }\n' | "$RC" frag-save bad.alloy 2>&1 | grep -q 'unrecognized attribute' && ok "validation error is shown to the user" || bad "validation error not surfaced"
+nocheck "traversal in fragment name rejected"     bash -c "printf '%s' '$FOK' | '$RC' frag-save ../evil.alloy"
+nocheck "non-.alloy fragment name rejected"       bash -c "printf '%s' '$FOK' | '$RC' frag-save evil.sh"
+nocheck "empty fragment rejected"                 bash -c "printf '' | '$RC' frag-save empty.alloy"
+nocheck "oversize fragment rejected"              bash -c "head -c 300000 /dev/zero | tr '\0' ' ' | '$RC' frag-save big.alloy"
+"$RC" frag-list | grep -q $'^ok.alloy\tenabled\t' && ok "frag-list shows enabled fragment" || bad "frag-list missing fragment"
+"$RC" frag-get ok.alloy | grep -q 'frag_ok' && ok "frag-get returns content" || bad "frag-get failed"
+check "disable fragment"                           "$RC" frag-toggle ok.alloy
+[ -f "$SB/boot/custom/ok.alloy.disabled" ] && [ ! -f "$SB/boot/custom/ok.alloy" ] && ok "disabled fragment renamed, not loaded" || bad "disable state wrong"
+gen >/dev/null 2>&1; ! ls "$SB/gen" | grep -q custom-ok && ok "disabled fragment not in generated config" || bad "disabled fragment still loaded"
+check "re-enable fragment"                         "$RC" frag-toggle ok.alloy
+# dependency protection
+printf '%s\n' 'loki.process "dep_a" {
+  forward_to = [loki.write.default.receiver]
+}' | "$RC" frag-save dep-a.alloy >/dev/null
+printf '%s\n' 'loki.source.file "dep_b" {
+  targets    = []
+  forward_to = [loki.process.dep_a.receiver]
+}' | "$RC" frag-save dep-b.alloy >/dev/null
+nocheck "deleting a fragment others depend on is refused" "$RC" frag-delete dep-a.alloy
+[ -f "$SB/boot/custom/dep-a.alloy" ] && ok "dependency still present after refused delete" || bad "dependency deleted anyway"
+nocheck "disabling a fragment others depend on is refused" "$RC" frag-toggle dep-a.alloy
+check "deleting dependents first then dependency works" bash -c "'$RC' frag-delete dep-b.alloy && '$RC' frag-delete dep-a.alloy"
+check "delete ok.alloy"                            "$RC" frag-delete ok.alloy
+[ -z "$("$RC" frag-list)" ] && ok "no fragments left" || bad "fragments left over"
+
+# ---- log sources (backend) ----
+SRCD="$SB/srcdir"; mkdir -p "$SRCD"
+echo "nzb-line-OK" > "$SRCD/nzbget-1.log"; echo "rotated-MUST-NOT-SHIP" > "$SRCD/nzbget-1.log.1"; echo "ghost-MUST-NOT-SHIP" > "$SRCD/ghost.log"
+ROWS="nzbget;$SRCD/nzbget-*;apps/nzbget;app=nzbget,container=nzbget;.+[.][0-9]+;yes;0;yes
+ghost;$SRCD/ghost.log;apps/ghost;;;yes;0;no"
+printf '%s\n' "$ROWS" | "$RC" sources-save >/dev/null && ok "valid sources saved" || bad "valid sources not saved"
+"$RC" sources-get | grep -q '^nzbget;' && ok "sources-get returns rows" || bad "sources-get failed"
+BEFORE=$(md5sum < "$SB/boot/sources.conf")
+for badrow in 'Bad Name;/x;j;;;yes;0;yes' 'a;relative/path;j;;;yes;0;yes' 'a;/x;j;job=evil;;yes;0;yes' 'a;/x;j;__path__=x;;yes;0;yes' 'a;/x;j;;a"b;yes;0;yes' 'a;/x;j;;;maybe;0;yes' 'a;/x;j;;;yes;abc;yes' 'a;/x;j;;;yes;0'; do
+  printf '%s\n' "$badrow" | "$RC" sources-save >/dev/null 2>&1 && bad "bad source row accepted: $badrow" || ok "bad source row rejected: ${badrow:0:28}"
+done
+printf '%s\n%s\n' 'dup;/x/a.log;j;;;yes;0;yes' 'dup;/x/b.log;j;;;yes;0;yes' | "$RC" sources-save >/dev/null 2>&1 && bad "duplicate source name accepted" || ok "duplicate source name rejected"
+[ "$BEFORE" = "$(md5sum < "$SB/boot/sources.conf")" ] && ok "rejected saves left sources.conf untouched" || bad "sources.conf changed by a rejected save"
+
+# ---- end-to-end: auth headers + sources + metrics auth ----
+rm -f "$SB/loki-bodies.bin" "$SB/loki-posts.log"; : > "$SB/grafana-alloy.log"
+setcfg "${BASE[@]}" HOST_LABEL=authhost LOKI_AUTH=basic LOKI_USER=bob LOKI_TENANT=lab DOCKER_LOGS=no SYSTEM_LOGS=no \
+  METRICS_URL=http://127.0.0.1:3199/api/v1/write METRICS_AUTH=bearer METRICS_TENANT=mt SYSTEM_METRICS=yes SCRAPE_INTERVAL=15s
+printf 'tok123' | "$RC" secret-set metrics-token >/dev/null
+check "start with auth + sources"                  "$RC" restart
+sleep 26
+B64=$(printf 'bob:p@ss' | base64)
+grep -q "/loki/api/v1/push auth=Basic $B64 org=lab" "$SB/loki-posts.log" && ok "Loki push carries Basic auth and X-Scope-OrgID" || bad "Loki auth/tenant headers wrong: $(sort -u "$SB/loki-posts.log" | head -3 | tr '\n' '|')"
+grep -q "/api/v1/write auth=Bearer tok123 org=mt" "$SB/loki-posts.log" && ok "metrics push carries Bearer token and tenant header" || bad "metrics auth headers wrong: $(sort -u "$SB/loki-posts.log" | head -3 | tr '\n' '|')"
+python3 -I "$HERE/tests/decode_bodies.py" "$SB/loki-bodies.bin" > "$SB/auth-decoded.txt" 2>&1
+A="$SB/auth-decoded.txt"
+grep -aq 'app="nzbget"' "$A" && grep -aq 'container="nzbget"' "$A" && grep -aq 'job="apps/nzbget"' "$A" && ok "source row labels applied (app, container, job)" || bad "source labels missing"
+grep -aq 'nzb-line-OK' "$A" && ok "source file shipped" || bad "source file content missing"
+grep -aq 'log_file="nzbget-1"' "$A" && ok "source log_file label derived from the real file name" || bad "source log_file missing"
+! grep -aq 'MUST-NOT-SHIP' "$A" && ok "source exclude regex and disabled rows respected" || bad "excluded/disabled source content shipped"
+grep -aq 'authhost' "$A" && ok "host label set" || bad "host label missing"
+"$RC" stop >/dev/null 2>&1
+rm -f "$SB/boot/sources.conf"
 
 kill $MOCK 2>/dev/null
 "$RC" stop >/dev/null 2>&1

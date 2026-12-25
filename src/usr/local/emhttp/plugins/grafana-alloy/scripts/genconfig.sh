@@ -8,6 +8,35 @@
 # plugin_* so they never collide with names used in user fragments.
 . "${ALLOY_EMHTTP:-/usr/local/emhttp/plugins/grafana-alloy}/scripts/common.sh"
 
+# endpoint_extras loki|metrics  -> auth / tenant / TLS lines for an endpoint block.
+# Secrets are passed to Alloy as file paths (password_file / bearer_token_file).
+endpoint_extras() {
+  local p=$1 up auth o="" nl=$'\n'
+  up=${p^^}
+  auth=$(cfg "${up}_AUTH")
+  if [ -n "$(cfg "${up}_TENANT")" ]; then
+    if [ "$p" = loki ]; then
+      o+="    tenant_id = \"$(aq "$(cfg "${up}_TENANT")")\"$nl"
+    else
+      o+="    headers = { \"X-Scope-OrgID\" = \"$(aq "$(cfg "${up}_TENANT")")\" }$nl"
+    fi
+  fi
+  case $auth in
+    basic)
+      o+="    basic_auth {$nl      username      = \"$(aq "$(cfg "${up}_USER")")\"$nl"
+      o+="      password_file = \"$(aq "$(secret_path "$p-password")")\"$nl    }$nl" ;;
+    bearer)
+      o+="    bearer_token_file = \"$(aq "$(secret_path "$p-token")")\"$nl" ;;
+  esac
+  if [ "$(cfg "${up}_TLS_SKIP_VERIFY")" = yes ] || [ -n "$(cfg "${up}_CA_FILE")" ]; then
+    o+="    tls_config {$nl"
+    [ "$(cfg "${up}_TLS_SKIP_VERIFY")" = yes ] && o+="      insecure_skip_verify = true$nl"
+    [ -n "$(cfg "${up}_CA_FILE")" ] && o+="      ca_file = \"$(aq "$(cfg "${up}_CA_FILE")")\"$nl"
+    o+="    }$nl"
+  fi
+  printf '%s' "$o"
+}
+
 genconfig() {
   local out=$1
   cfg_load
@@ -45,7 +74,7 @@ logging {
 loki.write "default" {
   endpoint {
     url = "$(aq "$(cfg LOKI_URL)")"
-  }
+$(endpoint_extras loki)  }
   external_labels = {
     $hname = "$(aq "$host")",
 $extra  }
@@ -224,7 +253,7 @@ EOF
 prometheus.remote_write "default" {
   endpoint {
     url = "$(aq "$(cfg METRICS_URL)")"
-  }
+$(endpoint_extras metrics)  }
   external_labels = {
     $hname = "$(aq "$host")",
   }
@@ -261,6 +290,78 @@ prometheus.scrape "plugin_cadvisor" {
 }
 EOF
     fi
+  fi
+
+  # ------------------------------------------------------ extra log file sources
+  # One fragment per enabled row of sources.conf (see validate_source_row).
+  if [ -r "$SOURCES_FILE" ]; then
+    local name path job labels excl fromstart drop enabled seen=" " problems="" row=0 line
+    while IFS= read -r line || [ -n "$line" ]; do
+      [ -z "$line" ] && continue
+      row=$((row+1))
+      IFS=';' read -r name path job labels excl fromstart drop enabled <<<"$line"
+      local why; why=$(validate_source_row "$name" "$path" "$job" "$labels" "$excl" "$fromstart" "$drop" "$enabled") \
+        || { problems+="sources.conf line $row: $why"$'\n'; continue; }
+      case "$seen" in *" $name "*) problems+="sources.conf line $row: duplicate name '$name'"$'\n'; continue;; esac
+      seen+="$name "
+      [ "$enabled" = yes ] || continue
+      local tgt="\"__path__\" = \"$(aq "$path")\", \"job\" = \"$(aq "$job")\"" kv
+      local -a lbls=()
+      [ -n "$labels" ] && IFS=',' read -ra lbls <<<"$labels"
+      for kv in "${lbls[@]}"; do tgt+=", \"${kv%%=*}\" = \"$(aq "${kv#*=}")\""; done
+      local src="local.file_match.plugin_src_$name.targets" filter="" sdrop="" stail=false
+      if [ -n "$excl" ]; then
+        filter="
+discovery.relabel \"plugin_src_$name\" {
+  targets = local.file_match.plugin_src_$name.targets
+
+  rule {
+    source_labels = [\"__path__\"]
+    regex         = \"$(aq "$excl")\"
+    action        = \"drop\"
+  }
+}
+"
+        src="discovery.relabel.plugin_src_$name.output"
+      fi
+      [ "$fromstart" = no ] && stail=true
+      if [ "$drop" != 0 ]; then
+        sdrop="
+  stage.drop {
+    older_than          = \"${drop}h\"
+    drop_counter_reason = \"too_old\"
+  }
+"
+      fi
+      cat > "$out/50-source-$name.alloy" <<EOF
+local.file_match "plugin_src_$name" {
+  path_targets = [
+    {$tgt},
+  ]
+  sync_period = "15s"
+}
+$filter
+loki.source.file "plugin_src_$name" {
+  targets       = $src
+  tail_from_end = $stail
+  forward_to    = [loki.process.plugin_src_$name.receiver]
+}
+
+loki.process "plugin_src_$name" {
+  forward_to = [loki.write.default.receiver]
+
+  stage.regex {
+    expression = "^.*/(?P<log_file>[^/]+?)(?:[.]log)?\$"
+    source     = "filename"
+  }
+
+  stage.labels {
+    values = { log_file = null }
+  }
+$sdrop}
+EOF
+    done < "$SOURCES_FILE"
+    if [ -n "$problems" ]; then printf 'Invalid log sources:\n%s' "$problems"; return 1; fi
   fi
 
   # User fragments: loaded as-is; they can forward to loki.write.default.receiver

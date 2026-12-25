@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Plugin>
+  <Name>Grafana Alloy (community)</Name>
+  <Overview>Run Grafana Alloy natively on Unraid and ship Docker container logs, system logs, extra log files, syslog and optional metrics to Loki and a Prometheus-compatible store, configured from the WebGUI under Settings, Utilities, Grafana Alloy. Supports basic or bearer authentication, multi-tenant IDs and custom CA files for Loki and metrics endpoints; secrets are stored outside the settings file. Any Alloy configuration can be added as a validated custom fragment. The Alloy version is pinned and checksum-verified, and the package is cached on the flash drive so boot never depends on the network. Unofficial community plugin, not made or endorsed by Grafana Labs.</Overview>
+  <PluginURL>https://raw.githubusercontent.com/jrarseneau/unraid-grafana-alloy/main/grafana-alloy.plg</PluginURL>
+  <PluginAuthor>jrarseneau</PluginAuthor>
+  <Support>https://github.com/jrarseneau/unraid-grafana-alloy/issues</Support>
+  <Project>https://github.com/jrarseneau/unraid-grafana-alloy</Project>
+  <ReadMe>https://raw.githubusercontent.com/jrarseneau/unraid-grafana-alloy/main/README.md</ReadMe>
+  <Category>Tools:Utilities Tools:System</Category>
+  <ExtraSearchTerms>grafana alloy loki logs logging promtail prometheus metrics syslog observability</ExtraSearchTerms>
+  <Icon>https://raw.githubusercontent.com/jrarseneau/unraid-grafana-alloy/main/assets/grafana-alloy.png</Icon>
+  <License>MIT</License>
+</Plugin>

@@ -9,6 +9,7 @@ BOOT="${ALLOY_BOOT:-/boot/config/plugins/grafana-alloy}"
 CFG_FILE="${ALLOY_CFG:-$BOOT/grafana-alloy.cfg}"
 DEFAULT_CFG="${ALLOY_DEFAULT_CFG:-$EMHTTP/default.cfg}"
 CUSTOM_DIR="${ALLOY_CUSTOM:-$BOOT/custom}"
+SOURCES_FILE="${ALLOY_SOURCES:-$BOOT/sources.conf}"
 PKG_DIR="${ALLOY_PKG:-$BOOT/packages}"
 BIN="${ALLOY_BIN:-/usr/local/bin/alloy}"
 RUNDIR="${ALLOY_RUNDIR:-/var/lib/grafana-alloy}"
@@ -86,9 +87,35 @@ validate_cfg() {
   chk HTTP_LISTEN      '^[0-9.]+:[0-9]{1,5}$' "ip:port, e.g. 0.0.0.0:12345"
   chk LOG_LEVEL        '^(debug|info|warn|error)$' "debug, info, warn or error"
   chk DATA_DIR         '^/[A-Za-z0-9_./-]+$' "absolute path, letters digits . _ - /"
+  chk SECRETS_DIR      '^/[A-Za-z0-9_./-]+$' "absolute path, letters digits . _ - /"
+  chk LOKI_AUTH        '^(none|basic|bearer)$' "must be none, basic or bearer"
+  chk LOKI_USER        '^[A-Za-z0-9_.@:-]{0,128}$' "letters, digits and _ . @ : - only"
+  chk LOKI_TENANT      '^[A-Za-z0-9_.-]{0,150}$' "letters, digits and _ . - only"
+  chk LOKI_TLS_SKIP_VERIFY '^(yes|no)$' "must be yes or no"
+  chk LOKI_CA_FILE     '^$|^/[A-Za-z0-9_./-]+$' "absolute path or empty"
+  chk METRICS_AUTH     '^(none|basic|bearer)$' "must be none, basic or bearer"
+  chk METRICS_USER     '^[A-Za-z0-9_.@:-]{0,128}$' "letters, digits and _ . @ : - only"
+  chk METRICS_TENANT   '^[A-Za-z0-9_.-]{0,150}$' "letters, digits and _ . - only"
+  chk METRICS_TLS_SKIP_VERIFY '^(yes|no)$' "must be yes or no"
+  chk METRICS_CA_FILE  '^$|^/[A-Za-z0-9_./-]+$' "absolute path or empty"
   [[ ${CFG[DATA_DIR]-} == *..* ]] && ERRORS+=("DATA_DIR: '..' not allowed")
+  [[ ${CFG[SECRETS_DIR]-} == *..* ]] && ERRORS+=("SECRETS_DIR: '..' not allowed")
   if [ -n "$strict" ]; then
     [ -n "${CFG[LOKI_URL]-}" ] || ERRORS+=("LOKI_URL: required")
+    if [ "${CFG[LOKI_AUTH]-}" = basic ]; then
+      [ -n "${CFG[LOKI_USER]-}" ] || ERRORS+=("LOKI_USER: required for basic auth")
+      [ -s "$(secret_path loki-password)" ] || ERRORS+=("Loki password not set (Secrets section)")
+    elif [ "${CFG[LOKI_AUTH]-}" = bearer ]; then
+      [ -s "$(secret_path loki-token)" ] || ERRORS+=("Loki bearer token not set (Secrets section)")
+    fi
+    if [ -n "${CFG[METRICS_URL]-}" ]; then
+      if [ "${CFG[METRICS_AUTH]-}" = basic ]; then
+        [ -n "${CFG[METRICS_USER]-}" ] || ERRORS+=("METRICS_USER: required for basic auth")
+        [ -s "$(secret_path metrics-password)" ] || ERRORS+=("Metrics password not set (Secrets section)")
+      elif [ "${CFG[METRICS_AUTH]-}" = bearer ]; then
+        [ -s "$(secret_path metrics-token)" ] || ERRORS+=("Metrics bearer token not set (Secrets section)")
+      fi
+    fi
     # (an empty METRICS_URL simply disables the metrics fragment; only enabled scrapers need it)
     if [ "${CFG[DOCKER_METRICS]-}" = yes ] || [ "${CFG[SYSTEM_METRICS]-}" = yes ]; then
       [ -n "${CFG[METRICS_URL]-}" ] || ERRORS+=("METRICS_URL: required when metrics are enabled")
@@ -127,3 +154,31 @@ pid_of() {
   echo "$p"
 }
 is_running() { [ -n "$(pid_of)" ]; }
+
+# --- secrets -----------------------------------------------------------------
+# Secrets live in SECRETS_DIR (default under appdata, where file modes work),
+# never in the settings file and never on the command line.
+SECRET_NAMES="loki-password loki-token metrics-password metrics-token"
+secret_path() { printf '%s/%s' "$(cfg SECRETS_DIR)" "$1"; }
+valid_secret_name() { local n; for n in $SECRET_NAMES; do [ "$n" = "$1" ] && return 0; done; return 1; }
+
+# --- log source rows (sources.conf) -------------------------------------------
+# One source per line, ';'-separated (no field may contain ';'):
+#   name;path-glob;job;labels;exclude-regex;start-at-beginning(yes|no);drop-older-hours;enabled
+# validate_source_row <fields...>  -> prints reasons, returns 1 on error
+RE_RX='^[]A-Za-z0-9_./*+?|()[^$-]*$'
+RE_JOB='^[A-Za-z0-9_./-]{1,64}$'
+RE_LABELS='^$|^[A-Za-z_][A-Za-z0-9_]*=[A-Za-z0-9_./:-]+(,[A-Za-z_][A-Za-z0-9_]*=[A-Za-z0-9_./:-]+)*$'
+validate_source_row() {
+  local name=$1 path=$2 job=$3 labels=$4 excl=$5 fromstart=$6 drop=$7 enabled=$8 bad=0
+  [[ $name =~ ^[a-z][a-z0-9_]{0,31}$ ]]              || { echo "name '$name': lowercase letters, digits, _ (start with a letter, max 32)"; bad=1; }
+  [[ $path =~ ^/[A-Za-z0-9_./*?-]+$ ]]               || { echo "$name: path must be an absolute path/glob (letters digits _ . / * ? -)"; bad=1; }
+  [[ $job =~ $RE_JOB ]]                              || { echo "$name: job: letters digits _ . / - (max 64)"; bad=1; }
+  [[ $labels =~ $RE_LABELS ]]                        || { echo "$name: labels: key=value pairs separated by commas"; bad=1; }
+  if [[ $labels =~ (^|,)(job|filename|log_file|__[A-Za-z0-9_]*)= ]]; then echo "$name: labels may not set job, filename, log_file or names starting with __"; bad=1; fi
+  [[ $excl =~ $RE_RX ]]                              || { echo "$name: exclude regex has characters that are not allowed"; bad=1; }
+  [[ $fromstart =~ ^(yes|no)$ ]]                     || { echo "$name: start-at-beginning must be yes or no"; bad=1; }
+  [[ $drop =~ ^[0-9]{1,4}$ ]]                        || { echo "$name: drop-older hours must be 0-9999"; bad=1; }
+  [[ $enabled =~ ^(yes|no)$ ]]                       || { echo "$name: enabled must be yes or no"; bad=1; }
+  return $bad
+}

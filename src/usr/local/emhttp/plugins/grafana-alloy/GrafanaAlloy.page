@@ -18,6 +18,10 @@ function a_sel($k, $opts) { global $cfg; $c = $cfg[$k] ?? ''; $h = ''; foreach (
   .alloy-field { width: 32rem; }
 </style>
 
+<?PHP if (empty($cfg['LOKI_URL'])): ?>
+<blockquote class="inline_help" style="display:block"><p><b>First run:</b> set the Loki push URL below (and any authentication), choose what to ship, set <b>Start Alloy with the array</b> to Yes and press Apply. Nothing is sent anywhere until you do.</p></blockquote>
+<?PHP endif; ?>
+
 <div class="title"><span class="left"><i class="fa fa-heartbeat title"></i>Status</span></div>
 <table class="alloy-status">
   <tr><td>Service:</td><td><span id="a-dot" class="alloy-dot"></span><span id="a-state">checking...</span></td></tr>
@@ -70,9 +74,31 @@ function a_sel($k, $opts) { global $cfg; $c = $cfg[$k] ?? ''; $h = ''; foreach (
 
 <dl>
   <dt>Loki push URL:</dt>
-  <dd><input type="text" class="alloy-field" name="LOKI_URL" value="<?=a_val('LOKI_URL')?>" placeholder="http://10.10.1.21:3100/loki/api/v1/push"></dd>
+  <dd><input type="text" class="alloy-field" name="LOKI_URL" value="<?=a_val('LOKI_URL')?>" placeholder="http://loki.lan:3100/loki/api/v1/push"></dd>
 </dl>
 <blockquote class="inline_help"><p>Required. Use a LAN IP rather than a proxied hostname so log shipping does not depend on the reverse proxy being up.</p></blockquote>
+
+<dl>
+  <dt>Loki authentication:</dt>
+  <dd><select name="LOKI_AUTH"><?=a_sel('LOKI_AUTH', ['none', 'basic', 'bearer'])?></select></dd>
+</dl>
+<dl>
+  <dt>Loki username (basic auth):</dt>
+  <dd><input type="text" name="LOKI_USER" value="<?=a_val('LOKI_USER')?>"></dd>
+</dl>
+<dl>
+  <dt>Loki tenant ID:</dt>
+  <dd><input type="text" name="LOKI_TENANT" value="<?=a_val('LOKI_TENANT')?>" placeholder="(single-tenant: leave empty)"></dd>
+</dl>
+<dl>
+  <dt>Skip TLS verification:</dt>
+  <dd><select name="LOKI_TLS_SKIP_VERIFY"><?=a_yn('LOKI_TLS_SKIP_VERIFY')?></select></dd>
+</dl>
+<dl>
+  <dt>CA certificate file:</dt>
+  <dd><input type="text" class="alloy-field" name="LOKI_CA_FILE" value="<?=a_val('LOKI_CA_FILE')?>" placeholder="/boot/config/ssl/my-ca.pem (optional)"></dd>
+</dl>
+<blockquote class="inline_help"><p>Choose basic or bearer, then store the password or token in the <b>Secrets</b> section below the form. They are never kept in this page's settings file. The tenant is sent as <code>X-Scope-OrgID</code> for multi-tenant Loki and Grafana Cloud. Only skip TLS verification on a trusted network.</p></blockquote>
 
 <dl>
   <dt>Ship Docker container logs:</dt>
@@ -157,6 +183,26 @@ function a_sel($k, $opts) { global $cfg; $c = $cfg[$k] ?? ''; $h = ''; foreach (
   <dd><input type="text" class="alloy-field" name="METRICS_URL" value="<?=a_val('METRICS_URL')?>" placeholder="http://host:8428/api/v1/write"></dd>
 </dl>
 <dl>
+  <dt>Metrics authentication:</dt>
+  <dd><select name="METRICS_AUTH"><?=a_sel('METRICS_AUTH', ['none', 'basic', 'bearer'])?></select></dd>
+</dl>
+<dl>
+  <dt>Metrics username (basic auth):</dt>
+  <dd><input type="text" name="METRICS_USER" value="<?=a_val('METRICS_USER')?>"></dd>
+</dl>
+<dl>
+  <dt>Metrics tenant ID:</dt>
+  <dd><input type="text" name="METRICS_TENANT" value="<?=a_val('METRICS_TENANT')?>" placeholder="(optional X-Scope-OrgID)"></dd>
+</dl>
+<dl>
+  <dt>Skip TLS verification (metrics):</dt>
+  <dd><select name="METRICS_TLS_SKIP_VERIFY"><?=a_yn('METRICS_TLS_SKIP_VERIFY')?></select></dd>
+</dl>
+<dl>
+  <dt>CA certificate file (metrics):</dt>
+  <dd><input type="text" class="alloy-field" name="METRICS_CA_FILE" value="<?=a_val('METRICS_CA_FILE')?>"></dd>
+</dl>
+<dl>
   <dt>Host metrics (node exporter):</dt>
   <dd><select name="SYSTEM_METRICS"><?=a_yn('SYSTEM_METRICS')?></select></dd>
 </dl>
@@ -194,6 +240,11 @@ function a_sel($k, $opts) { global $cfg; $c = $cfg[$k] ?? ''; $h = ''; foreach (
   <dd><input type="text" class="alloy-field" name="DATA_DIR" value="<?=a_val('DATA_DIR')?>"></dd>
 </dl>
 <blockquote class="inline_help"><p>Holds Alloy's read positions so a restart does not re-ship logs. Keep it on the array or a cache pool, not in RAM.</p></blockquote>
+<dl>
+  <dt>Secrets directory:</dt>
+  <dd><input type="text" class="alloy-field" name="SECRETS_DIR" value="<?=a_val('SECRETS_DIR')?>"></dd>
+</dl>
+<blockquote class="inline_help"><p>Where passwords and tokens are stored (directory mode 700, files mode 600). Keep it on the array or a cache pool: the flash drive cannot enforce file permissions.</p></blockquote>
 
 <?PHP
 $frags = glob('/boot/config/plugins/grafana-alloy/custom/*.alloy') ?: [];
@@ -214,13 +265,41 @@ $fraglist = $frags ? implode(', ', array_map(function ($f) { return htmlspecialc
 </dl>
 </form>
 
+<div class="title"><span class="left"><i class="fa fa-key title"></i>Secrets</span></div>
+<p>Passwords and tokens are written straight to the secrets directory (mode 600) and are never shown again or stored in the settings file. A saved secret takes effect when Alloy restarts.</p>
+<table class="alloy-status" id="sec-table"></table>
+
+<div class="title"><span class="left"><i class="fa fa-list title"></i>Extra log files</span></div>
+<p>Ship any other log files, such as app logs. One row per source; a path can be a glob. Rows are validated against the real Alloy before they are saved.</p>
+<table id="src-table"><thead><tr>
+  <th>Name</th><th>Path (glob)</th><th>Job</th><th>Labels (k=v,k=v)</th><th>Exclude regex</th><th>From start</th><th>Drop &gt; h</th><th>On</th><th></th>
+</tr></thead><tbody></tbody></table>
+<p>
+  <input type="button" value="Add source" onclick="srcAdd()">
+  <input type="button" value="Save sources" onclick="srcSave()">
+</p>
+<pre id="src-out"></pre>
+
+<div class="title"><span class="left"><i class="fa fa-file-code-o title"></i>Custom fragments (any Alloy config)</span></div>
+<p>For anything the settings above do not cover, write Alloy config directly. A fragment can forward to <code>loki.write.default.receiver</code> (and <code>prometheus.remote_write.default.receiver</code> when a metrics URL is set). Saving validates the whole configuration first and refuses anything that would not load.</p>
+<table id="frag-table"><thead><tr><th>Fragment</th><th>State</th><th>Size</th><th></th></tr></thead><tbody></tbody></table>
+<p>
+  <input type="text" id="frag-name" placeholder="my-app.alloy" style="width:16rem">
+  <input type="button" value="New from example" onclick="fragNew()">
+</p>
+<textarea id="frag-text" rows="14" style="width:100%;font-family:monospace" spellcheck="false"></textarea>
+<p>
+  <input type="button" value="Save (validates first)" onclick="fragSave()">
+</p>
+<pre id="frag-out"></pre>
+
 <div class="title"><span class="left"><i class="fa fa-terminal title"></i>Alloy log</span></div>
 <p><input type="button" value="Refresh log" onclick="alloyLog()"></p>
 <pre id="alloy-log"></pre>
 
 <script>
 var ALLOY_EXEC = '/plugins/grafana-alloy/include/exec.php';
-var ALLOY_PORT = '12345';
+var ALLOY_PORT = '12345', ALLOY_LISTEN = '127.0.0.1:12345';
 
 function alloyFmtUp(s) {
   s = parseInt(s, 10) || 0;
@@ -231,7 +310,7 @@ function alloyStatus() {
   $.getJSON(ALLOY_EXEC, {action: 'status'}, function (r) {
     if (!r.ok) { $('#a-state').text('status unavailable'); return; }
     var s = r.status;
-    ALLOY_PORT = s.port || ALLOY_PORT;
+    ALLOY_PORT = s.port || ALLOY_PORT; ALLOY_LISTEN = s.listen || ALLOY_LISTEN;
     $('#a-dot').css('background', s.running ? '#4c4' : '#c44');
     $('#a-state').text(s.running ? 'running (PID ' + s.pid + ')' : 'stopped');
     $('#a-ver').text((s.installed || 'not installed') + ' (pinned ' + s.pinned + ')');
@@ -255,7 +334,113 @@ function alloyView(a) {
 function alloyLog() {
   $.getJSON(ALLOY_EXEC, {action: 'log', lines: 60}, function (r) { $('#alloy-log').text(r.output || '(empty)'); });
 }
-function alloyUI() { window.open('http://' + location.hostname + ':' + ALLOY_PORT + '/', '_blank'); }
+function alloyUI() {
+  if (ALLOY_LISTEN.indexOf('127.') === 0) { alert('The Alloy UI listens on loopback only (' + ALLOY_LISTEN + '). Set the listen address to 0.0.0.0:' + ALLOY_PORT + ' under Advanced to open it from another machine. It has no login.'); return; }
+  window.open('http://' + location.hostname + ':' + ALLOY_PORT + '/', '_blank'); }
 
-$(function () { alloyStatus(); alloyLog(); setInterval(alloyStatus, 5000); });
+/* ---------- secrets ---------- */
+var SECRETS = [['loki-password', 'Loki password'], ['loki-token', 'Loki bearer token'],
+               ['metrics-password', 'Metrics password'], ['metrics-token', 'Metrics bearer token']];
+function secLoad() {
+  $.getJSON(ALLOY_EXEC, {action: 'secret_status'}, function (r) {
+    var t = $('#sec-table').empty();
+    SECRETS.forEach(function (s) {
+      var set = r.secrets && r.secrets[s[0]];
+      var inp = $('<input type="password" autocomplete="new-password" style="width:22rem">').attr('id', 'sec-' + s[0]);
+      var save = $('<input type="button" value="Save">').click(function () { secSave(s[0]); });
+      var clr = $('<input type="button" value="Clear">').click(function () { secClear(s[0]); });
+      t.append($('<tr>').append($('<td>').text(s[1] + ':'), $('<td>').text(set ? 'set' : 'not set'),
+                                $('<td>').append(inp), $('<td>').append(save, ' ', clr)));
+    });
+  });
+}
+function secSave(name) {
+  var v = $('#sec-' + name).val();
+  if (!v) { alert('Enter a value first.'); return; }
+  $.post(ALLOY_EXEC, {action: 'secret_set', name: name, value: v, csrf_token: csrf_token}, function (r) {
+    $('#sec-' + name).val(''); alert(r.output); secLoad();
+  }, 'json').fail(function () { alert('Request failed.'); });
+}
+function secClear(name) {
+  if (!confirm('Remove this secret?')) return;
+  $.post(ALLOY_EXEC, {action: 'secret_clear', name: name, csrf_token: csrf_token}, function (r) { secLoad(); }, 'json');
+}
+
+/* ---------- extra log sources ---------- */
+var SRC_COLS = ['name', 'path', 'job', 'labels', 'exclude'];
+function srcRow(v) {
+  v = v || {};
+  var tr = $('<tr>');
+  SRC_COLS.forEach(function (c) {
+    tr.append($('<td>').append($('<input type="text">').attr('data-col', c).css('width', c === 'path' ? '18rem' : '9rem').val(v[c] || '')));
+  });
+  tr.append($('<td>').append($('<select data-col="fromstart"><option value="no">no</option><option value="yes">yes</option></select>').val(v.fromstart || 'no')));
+  tr.append($('<td>').append($('<input type="number" min="0" max="9999" data-col="drop" style="width:5rem">').val(v.drop || '0')));
+  tr.append($('<td>').append($('<select data-col="enabled"><option value="yes">yes</option><option value="no">no</option></select>').val(v.enabled || 'yes')));
+  tr.append($('<td>').append($('<input type="button" value="Remove">').click(function () { tr.remove(); })));
+  $('#src-table tbody').append(tr);
+}
+function srcAdd() { srcRow({}); }
+function srcLoad() {
+  $.getJSON(ALLOY_EXEC, {action: 'sources_get'}, function (r) {
+    $('#src-table tbody').empty();
+    (r.output || '').split('\n').forEach(function (l) {
+      if (!l) return;
+      var f = l.split(';');
+      srcRow({name: f[0], path: f[1], job: f[2], labels: f[3], exclude: f[4], fromstart: f[5], drop: f[6], enabled: f[7]});
+    });
+  });
+}
+function srcSave() {
+  var lines = [], bad = '';
+  $('#src-table tbody tr').each(function () {
+    var g = function (c) { return $(this).find('[data-col=' + c + ']').val() || ''; }.bind(this);
+    var f = [g('name'), g('path'), g('job'), g('labels'), g('exclude'), g('fromstart'), g('drop') || '0', g('enabled')];
+    f.forEach(function (x) { if (x.indexOf(';') >= 0 || x.indexOf('\n') >= 0) bad = 'Fields may not contain ";" or line breaks.'; });
+    lines.push(f.join(';'));
+  });
+  if (bad) { $('#src-out').text(bad); return; }
+  $('#src-out').text('Validating...');
+  $.post(ALLOY_EXEC, {action: 'sources_save', rows: lines.join('\n') + '\n', csrf_token: csrf_token}, function (r) {
+    $('#src-out').text(r.output || (r.ok ? 'Saved.' : 'Failed.'));
+  }, 'json').fail(function () { $('#src-out').text('Request failed.'); });
+}
+
+/* ---------- custom fragments ---------- */
+var FRAG_EXAMPLE = '// Example: tail an application log file\n' +
+  'local.file_match "my_app" {\n  path_targets = [{"__path__" = "/mnt/user/appdata/myapp/logs/*.log", "job" = "myapp"}]\n}\n\n' +
+  'loki.source.file "my_app" {\n  targets    = local.file_match.my_app.targets\n  forward_to = [loki.write.default.receiver]\n}\n';
+function fragLoad() {
+  $.getJSON(ALLOY_EXEC, {action: 'frag_list'}, function (r) {
+    var tb = $('#frag-table tbody').empty();
+    (r.fragments || []).forEach(function (f) {
+      var ed = $('<input type="button" value="Edit">').click(function () { fragEdit(f.name); });
+      var tg = $('<input type="button">').val(f.state === 'enabled' ? 'Disable' : 'Enable').click(function () { fragAct('frag_toggle', f.name); });
+      var dl = $('<input type="button" value="Delete">').click(function () { if (confirm('Delete ' + f.name + '?')) fragAct('frag_delete', f.name); });
+      tb.append($('<tr>').append($('<td>').text(f.name), $('<td>').text(f.state), $('<td>').text(f.size + ' B'),
+                                 $('<td>').append(ed, ' ', tg, ' ', dl)));
+    });
+    if (!(r.fragments || []).length) tb.append($('<tr>').append($('<td colspan="4">').text('No custom fragments yet.')));
+  });
+}
+function fragEdit(name) {
+  $.getJSON(ALLOY_EXEC, {action: 'frag_get', name: name}, function (r) {
+    $('#frag-name').val(name); $('#frag-text').val(r.output || '');
+  });
+}
+function fragNew() { $('#frag-text').val(FRAG_EXAMPLE); if (!$('#frag-name').val()) $('#frag-name').val('my-app.alloy'); }
+function fragSave() {
+  var n = $('#frag-name').val();
+  $('#frag-out').text('Validating...');
+  $.post(ALLOY_EXEC, {action: 'frag_save', name: n, content: $('#frag-text').val(), csrf_token: csrf_token}, function (r) {
+    $('#frag-out').text(r.output || (r.ok ? 'Saved.' : 'Failed.')); fragLoad();
+  }, 'json').fail(function () { $('#frag-out').text('Request failed (is the name valid? letters, digits, . _ - and ending in .alloy).'); });
+}
+function fragAct(action, name) {
+  $.post(ALLOY_EXEC, {action: action, name: name, csrf_token: csrf_token}, function (r) {
+    $('#frag-out').text(r.output || ''); fragLoad();
+  }, 'json');
+}
+
+$(function () { alloyStatus(); alloyLog(); secLoad(); srcLoad(); fragLoad(); setInterval(alloyStatus, 5000); });
 </script>

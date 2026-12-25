@@ -3,6 +3,7 @@
 # Usage: rc.grafana-alloy {start [--wait-docker]|stop|restart|reload|status [--json]|validate|config|test}
 . "${ALLOY_EMHTTP:-/usr/local/emhttp/plugins/grafana-alloy}/scripts/common.sh"
 . "$EMHTTP/scripts/genconfig.sh"
+. "$EMHTTP/scripts/manage.sh"
 INSTALL_BIN="$EMHTTP/scripts/install-binary.sh"
 
 lock() { exec 9>"$LOCKFILE"; flock -w 120 9; }
@@ -136,9 +137,9 @@ cmd_status() {
   inst=$(installed_version || true); pin=$(pinned_version)
   if $running; then up=$(ps -o etimes= -p "$p" 2>/dev/null | tr -d ' '); up=${up:-0}; fi
   if [ "$1" = "--json" ]; then
-    printf '{"running":%s,"pid":%s,"uptime":%s,"installed":"%s","pinned":"%s","array":%s,"service":"%s","port":"%s"}\n' \
+    printf '{"running":%s,"pid":%s,"uptime":%s,"installed":"%s","pinned":"%s","array":%s,"service":"%s","port":"%s","listen":"%s"}\n' \
       "$running" "${p:-0}" "$up" "${inst:-}" "$pin" \
-      "$(array_started && echo true || echo false)" "$(cfg SERVICE)" "$(http_port)"
+      "$(array_started && echo true || echo false)" "$(cfg SERVICE)" "$(http_port)" "$(cfg HTTP_LISTEN)"
   else
     if $running; then echo "Alloy is running (PID $p, up ${up}s)"; else echo "Alloy is NOT running."; fi
     echo "Binary: ${inst:-not installed} (pinned: $pin)"
@@ -156,5 +157,15 @@ case "$1" in
   validate) cmd_validate ;;
   config)   cmd_config ;;
   test)     cmd_test ;;
-  *) echo "Usage: $0 {start [--wait-docker]|stop|restart|reload|status [--json]|validate|config|test}"; exit 1 ;;
+  frag-list)    cmd_frag_list ;;
+  frag-get)     cmd_frag_get "$2" ;;
+  frag-save)    cmd_frag_save "$2" ;;
+  frag-delete)  cmd_frag_delete "$2" ;;
+  frag-toggle)  cmd_frag_toggle "$2" ;;
+  sources-get)  cmd_sources_get ;;
+  sources-save) cmd_sources_save ;;
+  secret-set)   cmd_secret_set "$2" ;;
+  secret-clear) cmd_secret_clear "$2" ;;
+  secret-status) cmd_secret_status ;;
+  *) echo "Usage: $0 {start [--wait-docker]|stop|restart|reload|status [--json]|validate|config|test|frag-*|sources-*|secret-*}"; exit 1 ;;
 esac
