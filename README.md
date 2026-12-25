@@ -106,7 +106,7 @@ python3 build.py --version YYYY.MM.DD     # regenerates grafana-alloy.plg from s
 ```
 
 The scripts honour `ALLOY_*` path overrides so everything is testable without an Unraid server. The settings page
-JavaScript is tested in jsdom (`tests/page.test.js`, see `.github/workflows/ci.yml`).
+JavaScript is tested in jsdom (`tests/page.test.js`).
 
 ## License
 
