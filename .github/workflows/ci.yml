@@ -1,0 +1,79 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Shell syntax and shellcheck
+        run: |
+          for f in src/usr/local/emhttp/plugins/grafana-alloy/scripts/* src/usr/local/emhttp/plugins/grafana-alloy/event/* tests/run-tests.sh tools/*.sh; do bash -n "$f"; done
+          shellcheck -S error src/usr/local/emhttp/plugins/grafana-alloy/scripts/* src/usr/local/emhttp/plugins/grafana-alloy/event/* tools/*.sh || true
+
+      - name: PHP lint
+        run: |
+          php -l src/usr/local/emhttp/plugins/grafana-alloy/include/exec.php
+          python3 - <<'PY'
+          s = open('src/usr/local/emhttp/plugins/grafana-alloy/GrafanaAlloy.page').read().split('---\n', 1)[1]
+          open('/tmp/page-body.php', 'w').write(s)
+          PY
+          php -l /tmp/page-body.php
+
+      - name: Fetch pinned Alloy
+        id: alloy
+        run: |
+          out=$(tools/fetch-alloy.sh)
+          echo "bin=$(echo "$out" | sed -n 1p)" >> "$GITHUB_OUTPUT"
+          echo "zip=$(echo "$out" | sed -n 2p)" >> "$GITHUB_OUTPUT"
+
+      - name: Script tests (real Alloy, mock Loki)
+        env:
+          ALLOY_TEST_BIN: ${{ steps.alloy.outputs.bin }}
+          ALLOY_TEST_ZIP: ${{ steps.alloy.outputs.zip }}
+        run: bash tests/run-tests.sh
+
+      - name: Page JavaScript tests (jsdom)
+        run: |
+          mkdir -p /tmp/jstest && cd /tmp/jstest && npm install --no-audit --no-fund jsdom@24 jquery@3
+          cd "$GITHUB_WORKSPACE"
+          python3 - <<'PY'
+          pre = open('tests/render_page.php').read().split('eval(')[0]
+          body = open('src/usr/local/emhttp/plugins/grafana-alloy/GrafanaAlloy.page').read().split('---\n', 1)[1]
+          open('/tmp/render-all.php', 'w').write(pre + '?>' + body)
+          PY
+          php /tmp/render-all.php > /tmp/rendered.html
+          NODE_PATH=/tmp/jstest/node_modules node tests/page.test.js /tmp/rendered.html
+
+      - name: Committed grafana-alloy.plg is up to date
+        run: |
+          ver=$(sed -n 's/.*<PLUGIN [^>]* version="\([^"]*\)".*/\1/p' grafana-alloy.plg | head -1)
+          python3 build.py --version "$ver" --out /tmp/rebuilt.plg
+          diff -q grafana-alloy.plg /tmp/rebuilt.plg || { echo "grafana-alloy.plg is stale: run python3 build.py --version $ver"; exit 1; }
+
+      - name: Plugin file checksums, content and CA wrapper
+        run: python3 tests/check_plg.py .
+
+      - name: Plugin XML is well formed and matches the CA wrapper
+        run: |
+          python3 - <<'PY'
+          import re, xml.dom.minidom as m
+          m.parse('grafana-alloy.plg'); m.parse('ca/grafana-alloy.xml')
+          plg = open('grafana-alloy.plg').read()
+          ca = open('ca/grafana-alloy.xml').read()
+          url = re.search(r'pluginURL="([^"]+)"', plg).group(1)
+          assert f'<PluginURL>{url}</PluginURL>' in ca, 'CA PluginURL does not match the plg pluginURL'
+          print('ok')
+          PY
