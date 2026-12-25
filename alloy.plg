@@ -71,7 +71,19 @@ function a_sel($k, $opts) { global $cfg; $c = $cfg[$k] ?? ''; $h = ''; foreach (
   <dt>Host label:</dt>
   <dd><input type="text" class="alloy-field" name="HOST_LABEL" value="<?=a_val('HOST_LABEL')?>" placeholder="(this server's hostname)"></dd>
 </dl>
-<blockquote class="inline_help"><p>Value of the <code>host</code> label added to every log stream and metric. Leave empty to use the server hostname.</p></blockquote>
+<blockquote class="inline_help"><p>Value of the host label added to every log stream and metric. Leave empty to use the server hostname.</p></blockquote>
+
+<dl>
+  <dt>Host label name:</dt>
+  <dd><input type="text" name="HOST_LABEL_NAME" value="<?=a_val('HOST_LABEL_NAME')?>"></dd>
+</dl>
+<blockquote class="inline_help"><p>Name of the label that carries the host value. Default <code>host</code>; the old setup used <code>hostname</code>.</p></blockquote>
+
+<dl>
+  <dt>Extra labels on all logs:</dt>
+  <dd><input type="text" class="alloy-field" name="EXTRA_LABELS" value="<?=a_val('EXTRA_LABELS')?>" placeholder="namespace=unraid,env=lab"></dd>
+</dl>
+<blockquote class="inline_help"><p>Static <code>key=value</code> pairs separated by commas, attached to every log stream. Keep them low-cardinality.</p></blockquote>
 
 <div class="title"><span class="left"><i class="fa fa-file-text-o title"></i>Logs</span></div>
 
@@ -88,10 +100,24 @@ function a_sel($k, $opts) { global $cfg; $c = $cfg[$k] ?? ''; $h = ''; foreach (
 <blockquote class="inline_help"><p>Tails every container through the Docker socket. Streams are labelled <code>host</code>, <code>container</code> and <code>job="docker"</code>.</p></blockquote>
 
 <dl>
+  <dt>Docker job label:</dt>
+  <dd><input type="text" name="DOCKER_JOB" value="<?=a_val('DOCKER_JOB')?>"></dd>
+</dl>
+<dl>
+  <dt>Add <code>app</code> label (container name):</dt>
+  <dd><select name="DOCKER_APP_LABEL"><?=a_yn('DOCKER_APP_LABEL')?></select></dd>
+</dl>
+<dl>
+  <dt>Add <code>image</code> label:</dt>
+  <dd><select name="DOCKER_IMAGE_LABEL"><?=a_yn('DOCKER_IMAGE_LABEL')?></select></dd>
+</dl>
+<blockquote class="inline_help"><p>The job label value, plus optional <code>app</code> (same as container) and <code>image</code> labels. The image label changes on every container update, so it adds streams over time.</p></blockquote>
+
+<dl>
   <dt>Exclude containers (regex):</dt>
   <dd><input type="text" class="alloy-field" name="DOCKER_EXCLUDE" value="<?=a_val('DOCKER_EXCLUDE')?>" placeholder="e.g. jellyfin|plex"></dd>
 </dl>
-<blockquote class="inline_help"><p>Container names matching this regex are dropped at the shipper. Anchored full match. Allowed characters: letters, digits, _ . * + ? | ( ) $ -</p></blockquote>
+<blockquote class="inline_help"><p>Container names matching this regex are dropped at the shipper. Anchored full match. Allowed: letters, digits, _ . / * + ? | ( ) [ ] ^ $ -. No quotes, spaces, backslashes or braces: use <code>[.]</code> for a literal dot.</p></blockquote>
 
 <dl>
   <dt>Drop log lines older than (hours):</dt>
@@ -107,7 +133,27 @@ function a_sel($k, $opts) { global $cfg; $c = $cfg[$k] ?? ''; $h = ''; foreach (
   <dt>System log files:</dt>
   <dd><input type="text" class="alloy-field" name="SYSTEM_LOG_PATHS" value="<?=a_val('SYSTEM_LOG_PATHS')?>"></dd>
 </dl>
-<blockquote class="inline_help"><p>Comma-separated absolute paths (globs allowed), no spaces. Labelled <code>job="system"</code> and <code>log_file</code>. New lines only: it never replays existing file content.</p></blockquote>
+<blockquote class="inline_help"><p>Comma-separated absolute paths (globs allowed), no spaces, for example <code>/var/log/syslog,/var/log/*</code>. The <code>log_file</code> label is the file name without a trailing <code>.log</code>.</p></blockquote>
+
+<dl>
+  <dt>System job label:</dt>
+  <dd><input type="text" name="SYSTEM_JOB" value="<?=a_val('SYSTEM_JOB')?>"></dd>
+</dl>
+<dl>
+  <dt>Exclude files (regex on path):</dt>
+  <dd><input type="text" class="alloy-field" name="SYSTEM_EXCLUDE" value="<?=a_val('SYSTEM_EXCLUDE')?>" placeholder=".+[.](gz|[0-9]+|old|bak)|/var/log/(btmp|wtmp)"></dd>
+</dl>
+<blockquote class="inline_help"><p>Files whose full path matches are skipped. Useful with a glob such as <code>/var/log/*</code> to leave out rotated, compressed and binary files.</p></blockquote>
+<dl>
+  <dt>Start reading at end of file:</dt>
+  <dd><select name="SYSTEM_TAIL_FROM_END"><?=a_yn('SYSTEM_TAIL_FROM_END')?></select></dd>
+</dl>
+<blockquote class="inline_help"><p>Yes: only new lines from now on. No: ship the whole existing file the first time it is seen. After that, Alloy remembers its position.</p></blockquote>
+<dl>
+  <dt>Drop system log lines older than (hours):</dt>
+  <dd><input type="number" min="0" max="9999" name="SYSTEM_DROP_OLDER_HOURS" value="<?=a_val('SYSTEM_DROP_OLDER_HOURS')?>"></dd>
+</dl>
+<blockquote class="inline_help"><p>0 = keep everything. Use with "start at beginning" to avoid back-filling very old lines.</p></blockquote>
 
 <dl>
   <dt>Syslog listener (host:port):</dt>
@@ -138,10 +184,18 @@ function a_sel($k, $opts) { global $cfg; $c = $cfg[$k] ?? ''; $h = ''; foreach (
   <dd><select name="DOCKER_METRICS"><?=a_yn('DOCKER_METRICS')?></select></dd>
 </dl>
 <dl>
+  <dt>Host metrics job label:</dt>
+  <dd><input type="text" name="SYSTEM_METRICS_JOB" value="<?=a_val('SYSTEM_METRICS_JOB')?>"></dd>
+</dl>
+<dl>
+  <dt>Container metrics job label:</dt>
+  <dd><input type="text" name="DOCKER_METRICS_JOB" value="<?=a_val('DOCKER_METRICS_JOB')?>"></dd>
+</dl>
+<dl>
   <dt>Scrape interval:</dt>
   <dd><input type="text" name="SCRAPE_INTERVAL" value="<?=a_val('SCRAPE_INTERVAL')?>"></dd>
 </dl>
-<blockquote class="inline_help"><p>Works with VictoriaMetrics or Prometheus. Container metrics add many series; off by default.</p></blockquote>
+<blockquote class="inline_help"><p>Works with VictoriaMetrics or Prometheus. Container metrics add many series; off by default. If the remote-write URL is set, custom fragments can also forward to <code>prometheus.remote_write.default.receiver</code>.</p></blockquote>
 
 <div class="title"><span class="left"><i class="fa fa-wrench title"></i>Advanced</span></div>
 
@@ -160,9 +214,13 @@ function a_sel($k, $opts) { global $cfg; $c = $cfg[$k] ?? ''; $h = ''; foreach (
 </dl>
 <blockquote class="inline_help"><p>Holds Alloy's read positions so a restart does not re-ship logs. Keep it on the array or a cache pool, not in RAM.</p></blockquote>
 
+<?PHP
+$frags = glob('/boot/config/plugins/alloy/custom/*.alloy') ?: [];
+$fraglist = $frags ? implode(', ', array_map(function ($f) { return htmlspecialchars(basename($f), ENT_QUOTES); }, $frags)) : 'none yet';
+?>
 <dl>
   <dt>Custom fragments:</dt>
-  <dd><code>/boot/config/plugins/alloy/custom/*.alloy</code></dd>
+  <dd><code>/boot/config/plugins/alloy/custom/*.alloy</code> &mdash; loaded: <?=$fraglist?></dd>
 </dl>
 <blockquote class="inline_help"><p>Any <code>.alloy</code> file placed there is added to the config. It can forward to <code>loki.write.default.receiver</code> and <code>prometheus.remote_write.default.receiver</code>.</p></blockquote>
 
@@ -233,18 +291,29 @@ Runs [Grafana Alloy](https://grafana.com/docs/alloy/) natively on Unraid and shi
 <FILE Name="/usr/local/emhttp/plugins/alloy/default.cfg" Mode="0644">
 <INLINE><![CDATA[SERVICE="no"
 HOST_LABEL=""
+HOST_LABEL_NAME="host"
+EXTRA_LABELS=""
 LOKI_URL=""
 DOCKER_LOGS="yes"
+DOCKER_JOB="docker"
+DOCKER_APP_LABEL="no"
+DOCKER_IMAGE_LABEL="no"
 DOCKER_EXCLUDE=""
 DROP_OLDER_HOURS="24"
 SYSTEM_LOGS="yes"
+SYSTEM_JOB="system"
 SYSTEM_LOG_PATHS="/var/log/syslog,/var/log/docker.log"
+SYSTEM_EXCLUDE=""
+SYSTEM_TAIL_FROM_END="yes"
+SYSTEM_DROP_OLDER_HOURS="0"
 SYSLOG_LISTEN=""
 SYSLOG_PROTO="udp"
 SYSLOG_FORMAT="rfc3164"
 METRICS_URL=""
 DOCKER_METRICS="no"
+DOCKER_METRICS_JOB="docker"
 SYSTEM_METRICS="no"
+SYSTEM_METRICS_JOB="node"
 SCRAPE_INTERVAL="30s"
 HTTP_LISTEN="0.0.0.0:12345"
 LOG_LEVEL="info"
@@ -400,13 +469,27 @@ validate_cfg() {
     [[ $val =~ $2 ]] || ERRORS+=("$1: $3")
   }
   local url_re='^https?://[A-Za-z0-9._-]+(:[0-9]{1,5})?(/[A-Za-z0-9._~/%-]*)?$'
+  local re_rx='^[]A-Za-z0-9_./*+?|()[^$-]*$'   # regex text: no quotes, spaces, backslashes or braces
+  local re_job='^[A-Za-z0-9_./-]{1,64}$'
+  local re_lname='^[A-Za-z_][A-Za-z0-9_]{0,30}$'
   chk SERVICE          '^(yes|no)$' "must be yes or no"
   chk HOST_LABEL       '^[A-Za-z0-9_.-]{0,63}$' "letters, digits, . _ - only (max 63)"
+  chk HOST_LABEL_NAME  "$re_lname" "label name: letters, digits, _ (must not start with a digit)"
+  chk EXTRA_LABELS     '^$|^[A-Za-z_][A-Za-z0-9_]*=[A-Za-z0-9_./:-]+(,[A-Za-z_][A-Za-z0-9_]*=[A-Za-z0-9_./:-]+)*$' "key=value pairs separated by commas (values: letters digits _ . / : -)"
   chk LOKI_URL         "^\$|$url_re" "must be an http(s) URL without query string"
   chk DOCKER_LOGS      '^(yes|no)$' "must be yes or no"
-  chk DOCKER_EXCLUDE   '^[A-Za-z0-9_.*+?|()$-]*$' "regex characters limited to A-Za-z0-9 _ . * + ? | ( ) $ -"
+  chk DOCKER_JOB       "$re_job" "letters, digits, _ . / - (max 64)"
+  chk DOCKER_APP_LABEL '^(yes|no)$' "must be yes or no"
+  chk DOCKER_IMAGE_LABEL '^(yes|no)$' "must be yes or no"
+  chk DOCKER_EXCLUDE   "$re_rx" "regex limited to A-Za-z0-9 _ . / * + ? | ( ) [ ] ^ \$ - (no quotes, spaces, backslashes, braces)"
   chk DROP_OLDER_HOURS '^[1-9][0-9]{0,3}$' "whole hours, 1-9999"
   chk SYSTEM_LOGS      '^(yes|no)$' "must be yes or no"
+  chk SYSTEM_JOB       "$re_job" "letters, digits, _ . / - (max 64)"
+  chk SYSTEM_EXCLUDE   "$re_rx" "regex limited to A-Za-z0-9 _ . / * + ? | ( ) [ ] ^ \$ - (no quotes, spaces, backslashes, braces)"
+  chk SYSTEM_TAIL_FROM_END '^(yes|no)$' "must be yes or no"
+  chk SYSTEM_DROP_OLDER_HOURS '^[0-9]{1,4}$' "whole hours, 0 = off"
+  chk DOCKER_METRICS_JOB "$re_job" "letters, digits, _ . / - (max 64)"
+  chk SYSTEM_METRICS_JOB "$re_job" "letters, digits, _ . / - (max 64)"
   chk SYSTEM_LOG_PATHS '^$|^(/[A-Za-z0-9_./*?-]+)(,/[A-Za-z0-9_./*?-]+)*$' "comma separated absolute paths (no spaces)"
   chk SYSLOG_LISTEN    '^$|^[A-Za-z0-9.-]+:[0-9]{1,5}$' "host:port, e.g. 0.0.0.0:514, or empty"
   chk SYSLOG_PROTO     '^(udp|tcp)$' "must be udp or tcp"
@@ -421,6 +504,7 @@ validate_cfg() {
   [[ ${CFG[DATA_DIR]-} == *..* ]] && ERRORS+=("DATA_DIR: '..' not allowed")
   if [ -n "$strict" ]; then
     [ -n "${CFG[LOKI_URL]-}" ] || ERRORS+=("LOKI_URL: required")
+    # (an empty METRICS_URL simply disables the metrics fragment; only enabled scrapers need it)
     if [ "${CFG[DOCKER_METRICS]-}" = yes ] || [ "${CFG[SYSTEM_METRICS]-}" = yes ]; then
       [ -n "${CFG[METRICS_URL]-}" ] || ERRORS+=("METRICS_URL: required when metrics are enabled")
     fi
@@ -463,6 +547,11 @@ is_running() { [ -n "$(pid_of)" ]; }]]></INLINE>
 <INLINE><![CDATA[#!/bin/bash
 # Generate Alloy config fragments from /boot/config/plugins/alloy/alloy.cfg.
 # Usage: genconfig.sh [outdir]   (default: /var/lib/alloy/conf)
+#
+# Contract for user fragments in custom/*.alloy: the generated config always
+# provides loki.write "default" and, when METRICS_URL is set,
+# prometheus.remote_write "default". Built-in components are all named
+# plugin_* so they never collide with names used in user fragments.
 . "${ALLOY_EMHTTP:-/usr/local/emhttp/plugins/alloy}/scripts/common.sh"
 
 genconfig() {
@@ -476,6 +565,18 @@ genconfig() {
   local host; host=$(cfg HOST_LABEL)
   [ -n "$host" ] || host=$(hostname -s 2>/dev/null | tr -c 'A-Za-z0-9_.\n-' '_')
   [ -n "$host" ] || host=unraid
+  local hname; hname=$(cfg HOST_LABEL_NAME)
+
+  # Extra static labels for every log stream: "k=v,k=v" -> Alloy object lines.
+  local extra="" kv
+  if [ -n "$(cfg EXTRA_LABELS)" ]; then
+    local IFS=','
+    for kv in $(cfg EXTRA_LABELS); do
+      extra+="    ${kv%%=*} = \"$(aq "${kv#*=}")\",
+"
+    done
+    unset IFS
+  fi
 
   rm -rf "$out" && mkdir -p "$out" || { echo "cannot create $out"; return 1; }
 
@@ -492,28 +593,47 @@ loki.write "default" {
     url = "$(aq "$(cfg LOKI_URL)")"
   }
   external_labels = {
-    host = "$(aq "$host")",
-  }
+    $hname = "$(aq "$host")",
+$extra  }
 }
 EOF
 
+  # ---------------------------------------------------------------- docker logs
   if [ "$(cfg DOCKER_LOGS)" = yes ]; then
-    local exclude_rule=""
+    local rules=""
+    if [ "$(cfg DOCKER_APP_LABEL)" = yes ]; then
+      rules+="
+  rule {
+    source_labels = [\"__meta_docker_container_name\"]
+    regex         = \"/(.*)\"
+    target_label  = \"app\"
+  }
+"
+    fi
+    if [ "$(cfg DOCKER_IMAGE_LABEL)" = yes ]; then
+      rules+="
+  rule {
+    source_labels = [\"__meta_docker_container_image\"]
+    target_label  = \"image\"
+  }
+"
+    fi
     if [ -n "$(cfg DOCKER_EXCLUDE)" ]; then
-      exclude_rule="
+      rules+="
   rule {
     source_labels = [\"container\"]
     regex         = \"$(aq "$(cfg DOCKER_EXCLUDE)")\"
     action        = \"drop\"
-  }"
+  }
+"
     fi
     cat > "$out/10-docker-logs.alloy" <<EOF
-discovery.docker "containers" {
+discovery.docker "plugin_containers" {
   host = "unix://$DOCKER_SOCK"
 }
 
-discovery.relabel "docker_logs" {
-  targets = discovery.docker.containers.targets
+discovery.relabel "plugin_docker_logs" {
+  targets = discovery.docker.plugin_containers.targets
 
   rule {
     source_labels = ["__meta_docker_container_name"]
@@ -523,18 +643,17 @@ discovery.relabel "docker_logs" {
 
   rule {
     target_label = "job"
-    replacement  = "docker"
+    replacement  = "$(aq "$(cfg DOCKER_JOB)")"
   }
-$exclude_rule
-}
+$rules}
 
-loki.source.docker "containers" {
+loki.source.docker "plugin_docker_logs" {
   host       = "unix://$DOCKER_SOCK"
-  targets    = discovery.relabel.docker_logs.output
-  forward_to = [loki.process.docker_logs.receiver]
+  targets    = discovery.relabel.plugin_docker_logs.output
+  forward_to = [loki.process.plugin_docker_logs.receiver]
 }
 
-loki.process "docker_logs" {
+loki.process "plugin_docker_logs" {
   forward_to = [loki.write.default.receiver]
 
   stage.drop {
@@ -545,37 +664,77 @@ loki.process "docker_logs" {
 EOF
   fi
 
+  # ---------------------------------------------------------------- system logs
   if [ "$(cfg SYSTEM_LOGS)" = yes ] && [ -n "$(cfg SYSTEM_LOG_PATHS)" ]; then
-    local targets="" p base
+    local targets="" p
     local IFS=','
     for p in $(cfg SYSTEM_LOG_PATHS); do
-      base=$(basename "$p"); base=${base%.log}
-      targets+="    {\"__path__\" = \"$(aq "$p")\", \"job\" = \"system\", \"log_file\" = \"$(aq "$base")\"},
+      targets+="    {\"__path__\" = \"$(aq "$p")\", \"job\" = \"$(aq "$(cfg SYSTEM_JOB)")\"},
 "
     done
     unset IFS
+    local src="local.file_match.plugin_system_logs.targets" filter=""
+    if [ -n "$(cfg SYSTEM_EXCLUDE)" ]; then
+      filter="
+discovery.relabel \"plugin_system_logs\" {
+  targets = local.file_match.plugin_system_logs.targets
+
+  rule {
+    source_labels = [\"__path__\"]
+    regex         = \"$(aq "$(cfg SYSTEM_EXCLUDE)")\"
+    action        = \"drop\"
+  }
+}
+"
+      src="discovery.relabel.plugin_system_logs.output"
+    fi
+    local tail=false; [ "$(cfg SYSTEM_TAIL_FROM_END)" = yes ] && tail=true
+    local drop=""
+    if [ "$(cfg SYSTEM_DROP_OLDER_HOURS)" != 0 ]; then
+      drop="
+  stage.drop {
+    older_than          = \"$(cfg SYSTEM_DROP_OLDER_HOURS)h\"
+    drop_counter_reason = \"too_old\"
+  }
+"
+    fi
     cat > "$out/20-system-logs.alloy" <<EOF
-local.file_match "system_logs" {
+local.file_match "plugin_system_logs" {
   path_targets = [
 $targets  ]
   sync_period = "15s"
 }
-
-loki.source.file "system_logs" {
-  targets       = local.file_match.system_logs.targets
-  tail_from_end = true
-  forward_to    = [loki.write.default.receiver]
+$filter
+loki.source.file "plugin_system_logs" {
+  targets       = $src
+  tail_from_end = $tail
+  forward_to    = [loki.process.plugin_system_logs.receiver]
 }
+
+loki.process "plugin_system_logs" {
+  forward_to = [loki.write.default.receiver]
+
+  // log_file = file name without a trailing .log, taken from the real path
+  stage.regex {
+    expression = "^.*/(?P<log_file>[^/]+?)(?:[.]log)?\$"
+    source     = "filename"
+  }
+
+  stage.labels {
+    values = { log_file = null }
+  }
+$drop}
 EOF
   fi
 
+  # --------------------------------------------------------------------- syslog
   if [ -n "$(cfg SYSLOG_LISTEN)" ]; then
     # RFC3164 timestamps carry no year (Alloy parses them as year 0001 and Loki
     # rejects the whole batch), so only trust the sender's clock for RFC5424.
     local use_ts=false
     [ "$(cfg SYSLOG_FORMAT)" = rfc5424 ] && use_ts=true
     cat > "$out/30-syslog.alloy" <<EOF
-loki.relabel "syslog" {
+loki.relabel "plugin_syslog" {
   forward_to = []
 
   rule {
@@ -589,7 +748,7 @@ loki.relabel "syslog" {
   }
 }
 
-loki.source.syslog "network" {
+loki.source.syslog "plugin_syslog" {
   listener {
     address                = "$(aq "$(cfg SYSLOG_LISTEN)")"
     protocol               = "$(cfg SYSLOG_PROTO)"
@@ -597,51 +756,54 @@ loki.source.syslog "network" {
     use_incoming_timestamp = $use_ts
     labels                 = { job = "syslog" }
   }
-  relabel_rules = loki.relabel.syslog.rules
+  relabel_rules = loki.relabel.plugin_syslog.rules
   forward_to    = [loki.write.default.receiver]
 }
 EOF
   fi
 
-  if [ "$(cfg DOCKER_METRICS)" = yes ] || [ "$(cfg SYSTEM_METRICS)" = yes ]; then
+  # -------------------------------------------------------------------- metrics
+  # remote_write "default" exists whenever METRICS_URL is set, so custom
+  # metrics fragments (e.g. an old cadvisor/unix scrape) can forward to it.
+  if [ -n "$(cfg METRICS_URL)" ]; then
     cat > "$out/40-metrics.alloy" <<EOF
 prometheus.remote_write "default" {
   endpoint {
     url = "$(aq "$(cfg METRICS_URL)")"
   }
   external_labels = {
-    host = "$(aq "$host")",
+    $hname = "$(aq "$host")",
   }
 }
 EOF
     if [ "$(cfg SYSTEM_METRICS)" = yes ]; then
       cat >> "$out/40-metrics.alloy" <<EOF
 
-prometheus.exporter.unix "local" {
+prometheus.exporter.unix "plugin_local" {
   disable_collectors = ["mdadm"]
 }
 
-prometheus.scrape "node" {
-  targets         = prometheus.exporter.unix.local.targets
+prometheus.scrape "plugin_node" {
+  targets         = prometheus.exporter.unix.plugin_local.targets
   forward_to      = [prometheus.remote_write.default.receiver]
   scrape_interval = "$(cfg SCRAPE_INTERVAL)"
-  job_name        = "node"
+  job_name        = "$(aq "$(cfg SYSTEM_METRICS_JOB)")"
 }
 EOF
     fi
     if [ "$(cfg DOCKER_METRICS)" = yes ]; then
       cat >> "$out/40-metrics.alloy" <<EOF
 
-prometheus.exporter.cadvisor "docker" {
+prometheus.exporter.cadvisor "plugin_docker" {
   docker_host            = "unix://$DOCKER_SOCK"
   store_container_labels = true
 }
 
-prometheus.scrape "cadvisor" {
-  targets         = prometheus.exporter.cadvisor.docker.targets
+prometheus.scrape "plugin_cadvisor" {
+  targets         = prometheus.exporter.cadvisor.plugin_docker.targets
   forward_to      = [prometheus.remote_write.default.receiver]
   scrape_interval = "$(cfg SCRAPE_INTERVAL)"
-  job_name        = "docker"
+  job_name        = "$(aq "$(cfg DOCKER_METRICS_JOB)")"
 }
 EOF
     fi

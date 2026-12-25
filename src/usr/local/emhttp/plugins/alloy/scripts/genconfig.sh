@@ -1,6 +1,11 @@
 #!/bin/bash
 # Generate Alloy config fragments from /boot/config/plugins/alloy/alloy.cfg.
 # Usage: genconfig.sh [outdir]   (default: /var/lib/alloy/conf)
+#
+# Contract for user fragments in custom/*.alloy: the generated config always
+# provides loki.write "default" and, when METRICS_URL is set,
+# prometheus.remote_write "default". Built-in components are all named
+# plugin_* so they never collide with names used in user fragments.
 . "${ALLOY_EMHTTP:-/usr/local/emhttp/plugins/alloy}/scripts/common.sh"
 
 genconfig() {
@@ -14,6 +19,18 @@ genconfig() {
   local host; host=$(cfg HOST_LABEL)
   [ -n "$host" ] || host=$(hostname -s 2>/dev/null | tr -c 'A-Za-z0-9_.\n-' '_')
   [ -n "$host" ] || host=unraid
+  local hname; hname=$(cfg HOST_LABEL_NAME)
+
+  # Extra static labels for every log stream: "k=v,k=v" -> Alloy object lines.
+  local extra="" kv
+  if [ -n "$(cfg EXTRA_LABELS)" ]; then
+    local IFS=','
+    for kv in $(cfg EXTRA_LABELS); do
+      extra+="    ${kv%%=*} = \"$(aq "${kv#*=}")\",
+"
+    done
+    unset IFS
+  fi
 
   rm -rf "$out" && mkdir -p "$out" || { echo "cannot create $out"; return 1; }
 
@@ -30,28 +47,47 @@ loki.write "default" {
     url = "$(aq "$(cfg LOKI_URL)")"
   }
   external_labels = {
-    host = "$(aq "$host")",
-  }
+    $hname = "$(aq "$host")",
+$extra  }
 }
 EOF
 
+  # ---------------------------------------------------------------- docker logs
   if [ "$(cfg DOCKER_LOGS)" = yes ]; then
-    local exclude_rule=""
+    local rules=""
+    if [ "$(cfg DOCKER_APP_LABEL)" = yes ]; then
+      rules+="
+  rule {
+    source_labels = [\"__meta_docker_container_name\"]
+    regex         = \"/(.*)\"
+    target_label  = \"app\"
+  }
+"
+    fi
+    if [ "$(cfg DOCKER_IMAGE_LABEL)" = yes ]; then
+      rules+="
+  rule {
+    source_labels = [\"__meta_docker_container_image\"]
+    target_label  = \"image\"
+  }
+"
+    fi
     if [ -n "$(cfg DOCKER_EXCLUDE)" ]; then
-      exclude_rule="
+      rules+="
   rule {
     source_labels = [\"container\"]
     regex         = \"$(aq "$(cfg DOCKER_EXCLUDE)")\"
     action        = \"drop\"
-  }"
+  }
+"
     fi
     cat > "$out/10-docker-logs.alloy" <<EOF
-discovery.docker "containers" {
+discovery.docker "plugin_containers" {
   host = "unix://$DOCKER_SOCK"
 }
 
-discovery.relabel "docker_logs" {
-  targets = discovery.docker.containers.targets
+discovery.relabel "plugin_docker_logs" {
+  targets = discovery.docker.plugin_containers.targets
 
   rule {
     source_labels = ["__meta_docker_container_name"]
@@ -61,18 +97,17 @@ discovery.relabel "docker_logs" {
 
   rule {
     target_label = "job"
-    replacement  = "docker"
+    replacement  = "$(aq "$(cfg DOCKER_JOB)")"
   }
-$exclude_rule
-}
+$rules}
 
-loki.source.docker "containers" {
+loki.source.docker "plugin_docker_logs" {
   host       = "unix://$DOCKER_SOCK"
-  targets    = discovery.relabel.docker_logs.output
-  forward_to = [loki.process.docker_logs.receiver]
+  targets    = discovery.relabel.plugin_docker_logs.output
+  forward_to = [loki.process.plugin_docker_logs.receiver]
 }
 
-loki.process "docker_logs" {
+loki.process "plugin_docker_logs" {
   forward_to = [loki.write.default.receiver]
 
   stage.drop {
@@ -83,37 +118,77 @@ loki.process "docker_logs" {
 EOF
   fi
 
+  # ---------------------------------------------------------------- system logs
   if [ "$(cfg SYSTEM_LOGS)" = yes ] && [ -n "$(cfg SYSTEM_LOG_PATHS)" ]; then
-    local targets="" p base
+    local targets="" p
     local IFS=','
     for p in $(cfg SYSTEM_LOG_PATHS); do
-      base=$(basename "$p"); base=${base%.log}
-      targets+="    {\"__path__\" = \"$(aq "$p")\", \"job\" = \"system\", \"log_file\" = \"$(aq "$base")\"},
+      targets+="    {\"__path__\" = \"$(aq "$p")\", \"job\" = \"$(aq "$(cfg SYSTEM_JOB)")\"},
 "
     done
     unset IFS
+    local src="local.file_match.plugin_system_logs.targets" filter=""
+    if [ -n "$(cfg SYSTEM_EXCLUDE)" ]; then
+      filter="
+discovery.relabel \"plugin_system_logs\" {
+  targets = local.file_match.plugin_system_logs.targets
+
+  rule {
+    source_labels = [\"__path__\"]
+    regex         = \"$(aq "$(cfg SYSTEM_EXCLUDE)")\"
+    action        = \"drop\"
+  }
+}
+"
+      src="discovery.relabel.plugin_system_logs.output"
+    fi
+    local tail=false; [ "$(cfg SYSTEM_TAIL_FROM_END)" = yes ] && tail=true
+    local drop=""
+    if [ "$(cfg SYSTEM_DROP_OLDER_HOURS)" != 0 ]; then
+      drop="
+  stage.drop {
+    older_than          = \"$(cfg SYSTEM_DROP_OLDER_HOURS)h\"
+    drop_counter_reason = \"too_old\"
+  }
+"
+    fi
     cat > "$out/20-system-logs.alloy" <<EOF
-local.file_match "system_logs" {
+local.file_match "plugin_system_logs" {
   path_targets = [
 $targets  ]
   sync_period = "15s"
 }
-
-loki.source.file "system_logs" {
-  targets       = local.file_match.system_logs.targets
-  tail_from_end = true
-  forward_to    = [loki.write.default.receiver]
+$filter
+loki.source.file "plugin_system_logs" {
+  targets       = $src
+  tail_from_end = $tail
+  forward_to    = [loki.process.plugin_system_logs.receiver]
 }
+
+loki.process "plugin_system_logs" {
+  forward_to = [loki.write.default.receiver]
+
+  // log_file = file name without a trailing .log, taken from the real path
+  stage.regex {
+    expression = "^.*/(?P<log_file>[^/]+?)(?:[.]log)?\$"
+    source     = "filename"
+  }
+
+  stage.labels {
+    values = { log_file = null }
+  }
+$drop}
 EOF
   fi
 
+  # --------------------------------------------------------------------- syslog
   if [ -n "$(cfg SYSLOG_LISTEN)" ]; then
     # RFC3164 timestamps carry no year (Alloy parses them as year 0001 and Loki
     # rejects the whole batch), so only trust the sender's clock for RFC5424.
     local use_ts=false
     [ "$(cfg SYSLOG_FORMAT)" = rfc5424 ] && use_ts=true
     cat > "$out/30-syslog.alloy" <<EOF
-loki.relabel "syslog" {
+loki.relabel "plugin_syslog" {
   forward_to = []
 
   rule {
@@ -127,7 +202,7 @@ loki.relabel "syslog" {
   }
 }
 
-loki.source.syslog "network" {
+loki.source.syslog "plugin_syslog" {
   listener {
     address                = "$(aq "$(cfg SYSLOG_LISTEN)")"
     protocol               = "$(cfg SYSLOG_PROTO)"
@@ -135,51 +210,54 @@ loki.source.syslog "network" {
     use_incoming_timestamp = $use_ts
     labels                 = { job = "syslog" }
   }
-  relabel_rules = loki.relabel.syslog.rules
+  relabel_rules = loki.relabel.plugin_syslog.rules
   forward_to    = [loki.write.default.receiver]
 }
 EOF
   fi
 
-  if [ "$(cfg DOCKER_METRICS)" = yes ] || [ "$(cfg SYSTEM_METRICS)" = yes ]; then
+  # -------------------------------------------------------------------- metrics
+  # remote_write "default" exists whenever METRICS_URL is set, so custom
+  # metrics fragments (e.g. an old cadvisor/unix scrape) can forward to it.
+  if [ -n "$(cfg METRICS_URL)" ]; then
     cat > "$out/40-metrics.alloy" <<EOF
 prometheus.remote_write "default" {
   endpoint {
     url = "$(aq "$(cfg METRICS_URL)")"
   }
   external_labels = {
-    host = "$(aq "$host")",
+    $hname = "$(aq "$host")",
   }
 }
 EOF
     if [ "$(cfg SYSTEM_METRICS)" = yes ]; then
       cat >> "$out/40-metrics.alloy" <<EOF
 
-prometheus.exporter.unix "local" {
+prometheus.exporter.unix "plugin_local" {
   disable_collectors = ["mdadm"]
 }
 
-prometheus.scrape "node" {
-  targets         = prometheus.exporter.unix.local.targets
+prometheus.scrape "plugin_node" {
+  targets         = prometheus.exporter.unix.plugin_local.targets
   forward_to      = [prometheus.remote_write.default.receiver]
   scrape_interval = "$(cfg SCRAPE_INTERVAL)"
-  job_name        = "node"
+  job_name        = "$(aq "$(cfg SYSTEM_METRICS_JOB)")"
 }
 EOF
     fi
     if [ "$(cfg DOCKER_METRICS)" = yes ]; then
       cat >> "$out/40-metrics.alloy" <<EOF
 
-prometheus.exporter.cadvisor "docker" {
+prometheus.exporter.cadvisor "plugin_docker" {
   docker_host            = "unix://$DOCKER_SOCK"
   store_container_labels = true
 }
 
-prometheus.scrape "cadvisor" {
-  targets         = prometheus.exporter.cadvisor.docker.targets
+prometheus.scrape "plugin_cadvisor" {
+  targets         = prometheus.exporter.cadvisor.plugin_docker.targets
   forward_to      = [prometheus.remote_write.default.receiver]
   scrape_interval = "$(cfg SCRAPE_INTERVAL)"
-  job_name        = "docker"
+  job_name        = "$(aq "$(cfg DOCKER_METRICS_JOB)")"
 }
 EOF
     fi

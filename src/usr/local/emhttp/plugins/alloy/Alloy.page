@@ -52,7 +52,19 @@ function a_sel($k, $opts) { global $cfg; $c = $cfg[$k] ?? ''; $h = ''; foreach (
   <dt>Host label:</dt>
   <dd><input type="text" class="alloy-field" name="HOST_LABEL" value="<?=a_val('HOST_LABEL')?>" placeholder="(this server's hostname)"></dd>
 </dl>
-<blockquote class="inline_help"><p>Value of the <code>host</code> label added to every log stream and metric. Leave empty to use the server hostname.</p></blockquote>
+<blockquote class="inline_help"><p>Value of the host label added to every log stream and metric. Leave empty to use the server hostname.</p></blockquote>
+
+<dl>
+  <dt>Host label name:</dt>
+  <dd><input type="text" name="HOST_LABEL_NAME" value="<?=a_val('HOST_LABEL_NAME')?>"></dd>
+</dl>
+<blockquote class="inline_help"><p>Name of the label that carries the host value. Default <code>host</code>; the old setup used <code>hostname</code>.</p></blockquote>
+
+<dl>
+  <dt>Extra labels on all logs:</dt>
+  <dd><input type="text" class="alloy-field" name="EXTRA_LABELS" value="<?=a_val('EXTRA_LABELS')?>" placeholder="namespace=unraid,env=lab"></dd>
+</dl>
+<blockquote class="inline_help"><p>Static <code>key=value</code> pairs separated by commas, attached to every log stream. Keep them low-cardinality.</p></blockquote>
 
 <div class="title"><span class="left"><i class="fa fa-file-text-o title"></i>Logs</span></div>
 
@@ -69,10 +81,24 @@ function a_sel($k, $opts) { global $cfg; $c = $cfg[$k] ?? ''; $h = ''; foreach (
 <blockquote class="inline_help"><p>Tails every container through the Docker socket. Streams are labelled <code>host</code>, <code>container</code> and <code>job="docker"</code>.</p></blockquote>
 
 <dl>
+  <dt>Docker job label:</dt>
+  <dd><input type="text" name="DOCKER_JOB" value="<?=a_val('DOCKER_JOB')?>"></dd>
+</dl>
+<dl>
+  <dt>Add <code>app</code> label (container name):</dt>
+  <dd><select name="DOCKER_APP_LABEL"><?=a_yn('DOCKER_APP_LABEL')?></select></dd>
+</dl>
+<dl>
+  <dt>Add <code>image</code> label:</dt>
+  <dd><select name="DOCKER_IMAGE_LABEL"><?=a_yn('DOCKER_IMAGE_LABEL')?></select></dd>
+</dl>
+<blockquote class="inline_help"><p>The job label value, plus optional <code>app</code> (same as container) and <code>image</code> labels. The image label changes on every container update, so it adds streams over time.</p></blockquote>
+
+<dl>
   <dt>Exclude containers (regex):</dt>
   <dd><input type="text" class="alloy-field" name="DOCKER_EXCLUDE" value="<?=a_val('DOCKER_EXCLUDE')?>" placeholder="e.g. jellyfin|plex"></dd>
 </dl>
-<blockquote class="inline_help"><p>Container names matching this regex are dropped at the shipper. Anchored full match. Allowed characters: letters, digits, _ . * + ? | ( ) $ -</p></blockquote>
+<blockquote class="inline_help"><p>Container names matching this regex are dropped at the shipper. Anchored full match. Allowed: letters, digits, _ . / * + ? | ( ) [ ] ^ $ -. No quotes, spaces, backslashes or braces: use <code>[.]</code> for a literal dot.</p></blockquote>
 
 <dl>
   <dt>Drop log lines older than (hours):</dt>
@@ -88,7 +114,27 @@ function a_sel($k, $opts) { global $cfg; $c = $cfg[$k] ?? ''; $h = ''; foreach (
   <dt>System log files:</dt>
   <dd><input type="text" class="alloy-field" name="SYSTEM_LOG_PATHS" value="<?=a_val('SYSTEM_LOG_PATHS')?>"></dd>
 </dl>
-<blockquote class="inline_help"><p>Comma-separated absolute paths (globs allowed), no spaces. Labelled <code>job="system"</code> and <code>log_file</code>. New lines only: it never replays existing file content.</p></blockquote>
+<blockquote class="inline_help"><p>Comma-separated absolute paths (globs allowed), no spaces, for example <code>/var/log/syslog,/var/log/*</code>. The <code>log_file</code> label is the file name without a trailing <code>.log</code>.</p></blockquote>
+
+<dl>
+  <dt>System job label:</dt>
+  <dd><input type="text" name="SYSTEM_JOB" value="<?=a_val('SYSTEM_JOB')?>"></dd>
+</dl>
+<dl>
+  <dt>Exclude files (regex on path):</dt>
+  <dd><input type="text" class="alloy-field" name="SYSTEM_EXCLUDE" value="<?=a_val('SYSTEM_EXCLUDE')?>" placeholder=".+[.](gz|[0-9]+|old|bak)|/var/log/(btmp|wtmp)"></dd>
+</dl>
+<blockquote class="inline_help"><p>Files whose full path matches are skipped. Useful with a glob such as <code>/var/log/*</code> to leave out rotated, compressed and binary files.</p></blockquote>
+<dl>
+  <dt>Start reading at end of file:</dt>
+  <dd><select name="SYSTEM_TAIL_FROM_END"><?=a_yn('SYSTEM_TAIL_FROM_END')?></select></dd>
+</dl>
+<blockquote class="inline_help"><p>Yes: only new lines from now on. No: ship the whole existing file the first time it is seen. After that, Alloy remembers its position.</p></blockquote>
+<dl>
+  <dt>Drop system log lines older than (hours):</dt>
+  <dd><input type="number" min="0" max="9999" name="SYSTEM_DROP_OLDER_HOURS" value="<?=a_val('SYSTEM_DROP_OLDER_HOURS')?>"></dd>
+</dl>
+<blockquote class="inline_help"><p>0 = keep everything. Use with "start at beginning" to avoid back-filling very old lines.</p></blockquote>
 
 <dl>
   <dt>Syslog listener (host:port):</dt>
@@ -119,10 +165,18 @@ function a_sel($k, $opts) { global $cfg; $c = $cfg[$k] ?? ''; $h = ''; foreach (
   <dd><select name="DOCKER_METRICS"><?=a_yn('DOCKER_METRICS')?></select></dd>
 </dl>
 <dl>
+  <dt>Host metrics job label:</dt>
+  <dd><input type="text" name="SYSTEM_METRICS_JOB" value="<?=a_val('SYSTEM_METRICS_JOB')?>"></dd>
+</dl>
+<dl>
+  <dt>Container metrics job label:</dt>
+  <dd><input type="text" name="DOCKER_METRICS_JOB" value="<?=a_val('DOCKER_METRICS_JOB')?>"></dd>
+</dl>
+<dl>
   <dt>Scrape interval:</dt>
   <dd><input type="text" name="SCRAPE_INTERVAL" value="<?=a_val('SCRAPE_INTERVAL')?>"></dd>
 </dl>
-<blockquote class="inline_help"><p>Works with VictoriaMetrics or Prometheus. Container metrics add many series; off by default.</p></blockquote>
+<blockquote class="inline_help"><p>Works with VictoriaMetrics or Prometheus. Container metrics add many series; off by default. If the remote-write URL is set, custom fragments can also forward to <code>prometheus.remote_write.default.receiver</code>.</p></blockquote>
 
 <div class="title"><span class="left"><i class="fa fa-wrench title"></i>Advanced</span></div>
 
@@ -141,9 +195,13 @@ function a_sel($k, $opts) { global $cfg; $c = $cfg[$k] ?? ''; $h = ''; foreach (
 </dl>
 <blockquote class="inline_help"><p>Holds Alloy's read positions so a restart does not re-ship logs. Keep it on the array or a cache pool, not in RAM.</p></blockquote>
 
+<?PHP
+$frags = glob('/boot/config/plugins/alloy/custom/*.alloy') ?: [];
+$fraglist = $frags ? implode(', ', array_map(function ($f) { return htmlspecialchars(basename($f), ENT_QUOTES); }, $frags)) : 'none yet';
+?>
 <dl>
   <dt>Custom fragments:</dt>
-  <dd><code>/boot/config/plugins/alloy/custom/*.alloy</code></dd>
+  <dd><code>/boot/config/plugins/alloy/custom/*.alloy</code> &mdash; loaded: <?=$fraglist?></dd>
 </dl>
 <blockquote class="inline_help"><p>Any <code>.alloy</code> file placed there is added to the config. It can forward to <code>loki.write.default.receiver</code> and <code>prometheus.remote_write.default.receiver</code>.</p></blockquote>
 

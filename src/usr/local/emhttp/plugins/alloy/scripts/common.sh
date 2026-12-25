@@ -54,13 +54,27 @@ validate_cfg() {
     [[ $val =~ $2 ]] || ERRORS+=("$1: $3")
   }
   local url_re='^https?://[A-Za-z0-9._-]+(:[0-9]{1,5})?(/[A-Za-z0-9._~/%-]*)?$'
+  local re_rx='^[]A-Za-z0-9_./*+?|()[^$-]*$'   # regex text: no quotes, spaces, backslashes or braces
+  local re_job='^[A-Za-z0-9_./-]{1,64}$'
+  local re_lname='^[A-Za-z_][A-Za-z0-9_]{0,30}$'
   chk SERVICE          '^(yes|no)$' "must be yes or no"
   chk HOST_LABEL       '^[A-Za-z0-9_.-]{0,63}$' "letters, digits, . _ - only (max 63)"
+  chk HOST_LABEL_NAME  "$re_lname" "label name: letters, digits, _ (must not start with a digit)"
+  chk EXTRA_LABELS     '^$|^[A-Za-z_][A-Za-z0-9_]*=[A-Za-z0-9_./:-]+(,[A-Za-z_][A-Za-z0-9_]*=[A-Za-z0-9_./:-]+)*$' "key=value pairs separated by commas (values: letters digits _ . / : -)"
   chk LOKI_URL         "^\$|$url_re" "must be an http(s) URL without query string"
   chk DOCKER_LOGS      '^(yes|no)$' "must be yes or no"
-  chk DOCKER_EXCLUDE   '^[A-Za-z0-9_.*+?|()$-]*$' "regex characters limited to A-Za-z0-9 _ . * + ? | ( ) $ -"
+  chk DOCKER_JOB       "$re_job" "letters, digits, _ . / - (max 64)"
+  chk DOCKER_APP_LABEL '^(yes|no)$' "must be yes or no"
+  chk DOCKER_IMAGE_LABEL '^(yes|no)$' "must be yes or no"
+  chk DOCKER_EXCLUDE   "$re_rx" "regex limited to A-Za-z0-9 _ . / * + ? | ( ) [ ] ^ \$ - (no quotes, spaces, backslashes, braces)"
   chk DROP_OLDER_HOURS '^[1-9][0-9]{0,3}$' "whole hours, 1-9999"
   chk SYSTEM_LOGS      '^(yes|no)$' "must be yes or no"
+  chk SYSTEM_JOB       "$re_job" "letters, digits, _ . / - (max 64)"
+  chk SYSTEM_EXCLUDE   "$re_rx" "regex limited to A-Za-z0-9 _ . / * + ? | ( ) [ ] ^ \$ - (no quotes, spaces, backslashes, braces)"
+  chk SYSTEM_TAIL_FROM_END '^(yes|no)$' "must be yes or no"
+  chk SYSTEM_DROP_OLDER_HOURS '^[0-9]{1,4}$' "whole hours, 0 = off"
+  chk DOCKER_METRICS_JOB "$re_job" "letters, digits, _ . / - (max 64)"
+  chk SYSTEM_METRICS_JOB "$re_job" "letters, digits, _ . / - (max 64)"
   chk SYSTEM_LOG_PATHS '^$|^(/[A-Za-z0-9_./*?-]+)(,/[A-Za-z0-9_./*?-]+)*$' "comma separated absolute paths (no spaces)"
   chk SYSLOG_LISTEN    '^$|^[A-Za-z0-9.-]+:[0-9]{1,5}$' "host:port, e.g. 0.0.0.0:514, or empty"
   chk SYSLOG_PROTO     '^(udp|tcp)$' "must be udp or tcp"
@@ -75,6 +89,7 @@ validate_cfg() {
   [[ ${CFG[DATA_DIR]-} == *..* ]] && ERRORS+=("DATA_DIR: '..' not allowed")
   if [ -n "$strict" ]; then
     [ -n "${CFG[LOKI_URL]-}" ] || ERRORS+=("LOKI_URL: required")
+    # (an empty METRICS_URL simply disables the metrics fragment; only enabled scrapers need it)
     if [ "${CFG[DOCKER_METRICS]-}" = yes ] || [ "${CFG[SYSTEM_METRICS]-}" = yes ]; then
       [ -n "${CFG[METRICS_URL]-}" ] || ERRORS+=("METRICS_URL: required when metrics are enabled")
     fi

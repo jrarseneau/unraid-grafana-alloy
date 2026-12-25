@@ -167,6 +167,54 @@ check "apply.sh stops when SERVICE=no"             "$SRC/scripts/apply.sh"
 check "stopped after apply"                        bash -c "'$RC' status --json | grep -q '\"running\":false'"
 setcfg "${BASE[@]}" SERVICE=yes 'HOST_LABEL=bad label!'
 nocheck "apply.sh rejects invalid settings"        "$SRC/scripts/apply.sh"
+echo "== 5. recreate the old Stewie-style setup purely from GUI settings"
+# glob of log files incl. things the old config excluded; hostname label; namespace; job names; app/image labels
+PL="$SB/plog"; mkdir -p "$PL/sub"
+echo "plain-syslog-content-OK"   > "$PL/syslog"
+echo "nginx-log-content-OK"      > "$PL/nginx.log"
+echo "rotated-content-MUST-NOT"  > "$PL/old.log.1"
+echo "gz-content-MUST-NOT"       > "$PL/archive.gz"
+echo "btmp-content-MUST-NOT"     > "$PL/btmp"
+cat > "$SB/boot/custom/legacy-metrics.alloy" <<EOF
+prometheus.scrape "legacy" {
+  targets         = [{"__address__" = "127.0.0.1:12399"}]
+  forward_to      = [prometheus.remote_write.default.receiver]
+  scrape_interval = "15s"
+  job_name        = "legacy"
+}
+EOF
+rm -f "$SB/loki-bodies.bin" "$SB/loki-posts.log"; : > "$SB/alloy.log"
+setcfg "${BASE[@]}" HOST_LABEL=testhost HOST_LABEL_NAME=hostname EXTRA_LABELS=namespace=unraid \
+  "SYSTEM_LOG_PATHS=$PL/*" SYSTEM_JOB=unraid/system 'SYSTEM_EXCLUDE=.+[.](gz|[0-9]+|old|bak)|.*/(btmp|wtmp)' \
+  SYSTEM_TAIL_FROM_END=no DOCKER_JOB=docker/containers DOCKER_APP_LABEL=yes DOCKER_IMAGE_LABEL=yes \
+  METRICS_URL=http://127.0.0.1:3199/api/v1/write SYSTEM_METRICS=yes SYSTEM_METRICS_JOB=node SCRAPE_INTERVAL=15s
+check "preset config starts"                       "$RC" restart
+sleep 28
+python3 -I "$HERE/tests/decode_bodies.py" "$SB/loki-bodies.bin" > "$SB/preset-decoded.txt" 2>&1
+D="$SB/preset-decoded.txt"
+grep -aq 'hostname="testhost"' "$D"            && ok "custom host label name (hostname)"        || bad "hostname label missing"
+grep -aq 'namespace="unraid"' "$D"             && ok "extra label namespace=unraid"             || bad "namespace label missing"
+grep -aq 'job="unraid/system"' "$D"            && ok "custom system job label"                  || bad "system job missing"
+grep -aq 'log_file="nginx"' "$D" && grep -aq 'log_file="syslog"' "$D" && ok "log_file derived per file from a glob" || bad "per-file log_file labels missing"
+grep -aq 'nginx-log-content-OK' "$D" && grep -aq 'plain-syslog-content-OK' "$D" && ok "glob files shipped from start of file (tail_from_end=no)" || bad "glob content missing"
+! grep -aq 'MUST-NOT' "$D"                     && ok "rotated/gz/btmp files excluded by regex"  || bad "excluded file content leaked"
+grep -aq 'job="docker/containers"' "$D"        && ok "custom docker job label"                  || bad "docker job missing"
+grep -aq 'app="obs-sync"' "$D"                 && ok "docker app label"                         || bad "app label missing"
+grep -aq 'image="' "$D"                        && ok "docker image label"                       || bad "image label missing"
+grep -q '/api/v1/write' "$SB/loki-posts.log"   && ok "metrics remote_write posted"              || bad "no metrics push"
+grep -aq 'job="legacy"\|legacy' "$D"           && ok "custom fragment forwards to prometheus.remote_write.default" || bad "legacy fragment metrics missing"
+! grep -qi 'is a directory' "$SB/alloy.log"    && ok "directories matched by the glob do not error" || bad "directory read error in alloy.log"
+"$RC" stop >/dev/null 2>&1
+rm -f "$SB/boot/custom/legacy-metrics.alloy"
+# built-in component names must not collide with names used in user fragments
+printf 'discovery.docker "containers" {\n  host = "unix:///var/run/docker.sock"\n}\nloki.process "docker_logs" {\n  forward_to = [loki.write.default.receiver]\n}\n' > "$SB/boot/custom/oldnames.alloy"
+check "old fragment names do not collide with built-ins" gen
+rm -f "$SB/boot/custom/oldnames.alloy"
+nocheck "HOST_LABEL_NAME starting with digit rejected" v HOST_LABEL_NAME=1host
+nocheck "EXTRA_LABELS with quote rejected"             v 'EXTRA_LABELS=a=b"c'
+nocheck "SYSTEM_EXCLUDE with backslash rejected"       v 'SYSTEM_EXCLUDE=a\.b'
+nocheck "SYSTEM_EXCLUDE with brace rejected"           v 'SYSTEM_EXCLUDE=a{2}'
+
 kill $MOCK 2>/dev/null
 "$RC" stop >/dev/null 2>&1
 
