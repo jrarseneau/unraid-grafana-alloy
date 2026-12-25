@@ -1,0 +1,8 @@
+#!/bin/bash
+# Docker is up: make sure Alloy is running (no-op if the `started` hook already did it).
+E=/usr/local/emhttp/plugins/alloy
+. $E/scripts/common.sh
+cfg_load
+[ "$(cfg SERVICE)" = yes ] || exit 0
+setsid $E/scripts/rc.alloy start >/dev/null 2>&1 &
+exit 0

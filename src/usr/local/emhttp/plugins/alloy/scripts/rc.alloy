@@ -1,0 +1,160 @@
+#!/bin/bash
+# /etc/rc.d/rc.alloy -- control script for the Grafana Alloy plugin.
+# Usage: rc.alloy {start [--wait-docker]|stop|restart|reload|status [--json]|validate|config|test}
+. "${ALLOY_EMHTTP:-/usr/local/emhttp/plugins/alloy}/scripts/common.sh"
+. "$EMHTTP/scripts/genconfig.sh"
+INSTALL_BIN="$EMHTTP/scripts/install-binary.sh"
+
+lock() { exec 9>"$LOCKFILE"; flock -w 120 9; }
+
+wait_ready() {
+  local port=$1 i
+  for i in $(seq 1 30); do
+    is_running || return 2
+    curl -fsS -m 2 "http://127.0.0.1:$port/-/ready" >/dev/null 2>&1 && return 0
+    sleep 0.5
+  done
+  return 1
+}
+
+cmd_start() {
+  lock || { echo "Could not get lock"; return 1; }
+  if is_running; then echo "Alloy already running (PID $(pid_of))."; return 0; fi
+  cfg_load
+  if ! array_started; then echo "Array not started - Alloy will start with the array."; return 0; fi
+
+  if [ ! -x "$BIN" ] || [ "$(installed_version)" != "$(pinned_version)" ]; then
+    "$INSTALL_BIN" || { say "Alloy binary install failed"; return 1; }
+  fi
+
+  if [ "$1" = "--wait-docker" ] && docker_enabled \
+     && { [ "$(cfg DOCKER_LOGS)" = yes ] || [ "$(cfg DOCKER_METRICS)" = yes ]; }; then
+    local i
+    for i in $(seq 1 120); do [ -S "$DOCKER_SOCK" ] && break; sleep 1; done
+    [ -S "$DOCKER_SOCK" ] || say "Docker socket still missing after 120s; starting anyway."
+  fi
+
+  local out
+  out=$(genconfig "$CONF_DIR" 2>&1) || { echo "$out"; say "Alloy not started: invalid settings"; return 1; }
+  out=$("$BIN" validate "$CONF_DIR" 2>&1) || { echo "$out"; say "Alloy not started: config does not validate"; return 1; }
+
+  local data; data=$(cfg DATA_DIR)
+  if ! mkdir -p "$data" 2>/dev/null; then
+    say "Cannot create $data; falling back to $RUNDIR/data (positions lost on reboot)."
+    data="$RUNDIR/data"; mkdir -p "$data"
+  fi
+  mkdir -p "$(dirname "$LOGFILE")"
+
+  echo "Starting Grafana Alloy v$(installed_version)..."
+  (
+    setsid nice -n 5 "$BIN" run "$CONF_DIR" \
+      --storage.path="$data" \
+      --server.http.listen-addr="$(cfg HTTP_LISTEN)" \
+      --disable-reporting \
+      >>"$LOGFILE" 2>&1 9>&- </dev/null &
+    echo $! > "$PIDFILE"
+  )
+  local rc
+  wait_ready "$(http_port)"; rc=$?
+  if [ $rc -eq 0 ]; then
+    say "Alloy started (PID $(pid_of)), UI on port $(http_port)."
+  elif [ $rc -eq 1 ]; then
+    say "Alloy running (PID $(pid_of)) but not ready after 15s; check the log."
+  else
+    rm -f "$PIDFILE"
+    echo "Alloy exited during startup. Last log lines:"; tail -n 8 "$LOGFILE"
+    say "Alloy failed to start"
+    return 1
+  fi
+}
+
+cmd_stop() {
+  lock || true
+  local p; p=$(pid_of)
+  if [ -z "$p" ]; then echo "Alloy is not running."; rm -f "$PIDFILE"; return 0; fi
+  echo "Stopping Grafana Alloy (PID $p)..."
+  kill "$p" 2>/dev/null
+  local i
+  for i in $(seq 1 40); do kill -0 "$p" 2>/dev/null || break; sleep 0.5; done
+  if kill -0 "$p" 2>/dev/null; then kill -9 "$p" 2>/dev/null; echo "Alloy did not exit in 20s; killed."; fi
+  rm -f "$PIDFILE"
+  say "Alloy stopped."
+}
+
+cmd_restart() { cmd_stop; cmd_start "$@"; }
+
+cmd_reload() {
+  lock || true
+  if ! is_running; then cmd_start; return; fi
+  cfg_load
+  local out
+  out=$(genconfig "$CONF_DIR" 2>&1) || { echo "$out"; return 1; }
+  out=$("$BIN" validate "$CONF_DIR" 2>&1) || { echo "$out"; return 1; }
+  curl -fsS -m 10 -X POST "http://127.0.0.1:$(http_port)/-/reload" && say "Alloy config reloaded."
+}
+
+cmd_validate() {
+  cfg_load
+  [ -x "$BIN" ] || { echo "Alloy binary not installed yet (it is fetched on first start)."; return 1; }
+  local tmp="$RUNDIR/conf.check" out
+  out=$(genconfig "$tmp" 2>&1) || { echo "$out"; rm -rf "$tmp"; return 1; }
+  if out=$("$BIN" validate "$tmp" 2>&1); then echo "Config OK ($(ls "$tmp" | wc -l) fragment(s))."; rm -rf "$tmp"
+  else echo "$out"; rm -rf "$tmp"; return 1; fi
+}
+
+cmd_config() {
+  local tmp="$RUNDIR/conf.show" out f
+  out=$(genconfig "$tmp" 2>&1) || { echo "$out"; rm -rf "$tmp"; return 1; }
+  for f in "$tmp"/*.alloy; do echo "// ===== $(basename "$f")"; cat "$f"; echo; done
+  rm -rf "$tmp"
+}
+
+probe() { curl -s -m 5 -o /dev/null -w '%{http_code}' "$1" 2>/dev/null; }
+cmd_test() {
+  cfg_load
+  local base code
+  base=$(printf '%s' "$(cfg LOKI_URL)" | sed -E 's#^(https?://[^/]+).*#\1#')
+  if [ -n "$base" ]; then
+    code=$(probe "$base/ready")
+    case $code in
+      200) echo "Loki   $base/ready -> 200 ready" ;;
+      503) echo "Loki   $base/ready -> 503 (Loki waits ~15s after start; retry)" ;;
+      000) echo "Loki   $base/ready -> unreachable" ;;
+      *)   echo "Loki   $base/ready -> HTTP $code" ;;
+    esac
+  else echo "Loki URL not set."; fi
+  base=$(printf '%s' "$(cfg METRICS_URL)" | sed -E 's#^(https?://[^/]+).*#\1#')
+  if [ -n "$base" ]; then
+    code=$(probe "$base/health"); echo "Metrics $base/health -> ${code:-000} (404/405 can be normal for non-VictoriaMetrics)"
+  fi
+}
+
+cmd_status() {
+  cfg_load
+  local p running=false up=0 inst pin
+  p=$(pid_of) && running=true
+  inst=$(installed_version || true); pin=$(pinned_version)
+  if $running; then up=$(ps -o etimes= -p "$p" 2>/dev/null | tr -d ' '); up=${up:-0}; fi
+  if [ "$1" = "--json" ]; then
+    printf '{"running":%s,"pid":%s,"uptime":%s,"installed":"%s","pinned":"%s","array":%s,"service":"%s","port":"%s"}\n' \
+      "$running" "${p:-0}" "$up" "${inst:-}" "$pin" \
+      "$(array_started && echo true || echo false)" "$(cfg SERVICE)" "$(http_port)"
+  else
+    if $running; then echo "Alloy is running (PID $p, up ${up}s)"; else echo "Alloy is NOT running."; fi
+    echo "Binary: ${inst:-not installed} (pinned: $pin)"
+    echo "UI:     http://$(hostname -i 2>/dev/null | awk '{print $1}'):$(http_port)"
+    echo "Log:    $LOGFILE"
+  fi
+}
+
+case "$1" in
+  start)    shift; cmd_start "$@" ;;
+  stop)     cmd_stop ;;
+  restart)  shift; cmd_restart "$@" ;;
+  reload)   cmd_reload ;;
+  status)   shift; cmd_status "$@" ;;
+  validate) cmd_validate ;;
+  config)   cmd_config ;;
+  test)     cmd_test ;;
+  *) echo "Usage: $0 {start [--wait-docker]|stop|restart|reload|status [--json]|validate|config|test}"; exit 1 ;;
+esac

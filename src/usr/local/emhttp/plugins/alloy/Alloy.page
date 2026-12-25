@@ -1,0 +1,203 @@
+Menu="Utilities"
+Title="Grafana Alloy"
+Icon="alloy.png"
+Markdown="false"
+---
+<?PHP
+/* Grafana Alloy plugin settings page. */
+$cfg = parse_plugin_cfg('alloy');
+function a_val($k) { global $cfg; return htmlspecialchars($cfg[$k] ?? '', ENT_QUOTES); }
+function a_yn($k)  { global $cfg; $c = $cfg[$k] ?? 'no'; return mk_option($c, 'yes', 'Yes') . mk_option($c, 'no', 'No'); }
+function a_sel($k, $opts) { global $cfg; $c = $cfg[$k] ?? ''; $h = ''; foreach ($opts as $o) $h .= mk_option($c, $o, $o); return $h; }
+?>
+<style>
+  .alloy-status td { padding: 2px 14px 2px 0; }
+  #alloy-out, #alloy-log { white-space: pre-wrap; word-break: break-all; max-height: 22em; overflow: auto; font-size: 1.2rem; }
+  .alloy-btns input { margin-right: 6px; }
+  .alloy-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; background: #999; }
+  .alloy-field { width: 32rem; }
+</style>
+
+<div class="title"><span class="left"><i class="fa fa-heartbeat title"></i>Status</span></div>
+<table class="alloy-status">
+  <tr><td>Service:</td><td><span id="a-dot" class="alloy-dot"></span><span id="a-state">checking...</span></td></tr>
+  <tr><td>Alloy version:</td><td id="a-ver">-</td></tr>
+  <tr><td>Uptime:</td><td id="a-up">-</td></tr>
+  <tr><td>Array:</td><td id="a-array">-</td></tr>
+</table>
+<p class="alloy-btns">
+  <input type="button" value="Start"    onclick="alloyAct('start')">
+  <input type="button" value="Stop"     onclick="alloyAct('stop')">
+  <input type="button" value="Restart"  onclick="alloyAct('restart')">
+  <input type="button" value="Reload config" onclick="alloyAct('reload')">
+  <input type="button" value="Validate" onclick="alloyView('validate')">
+  <input type="button" value="Test endpoints" onclick="alloyView('test')">
+  <input type="button" value="Show generated config" onclick="alloyView('config')">
+  <input type="button" value="Open Alloy UI" onclick="alloyUI()">
+</p>
+<pre id="alloy-out"></pre>
+
+<div class="title"><span class="left"><i class="fa fa-cog title"></i>Settings</span></div>
+<form method="POST" action="/update.php" target="progressFrame">
+<input type="hidden" name="#file" value="alloy/alloy.cfg">
+<input type="hidden" name="#command" value="/plugins/alloy/scripts/apply.sh">
+
+<dl>
+  <dt>Start Alloy with the array:</dt>
+  <dd><select name="SERVICE"><?=a_yn('SERVICE')?></select></dd>
+</dl>
+<blockquote class="inline_help"><p>Alloy starts after Docker is up and stops before the array unmounts. Set to No to stop it and keep it off.</p></blockquote>
+
+<dl>
+  <dt>Host label:</dt>
+  <dd><input type="text" class="alloy-field" name="HOST_LABEL" value="<?=a_val('HOST_LABEL')?>" placeholder="(this server's hostname)"></dd>
+</dl>
+<blockquote class="inline_help"><p>Value of the <code>host</code> label added to every log stream and metric. Leave empty to use the server hostname.</p></blockquote>
+
+<div class="title"><span class="left"><i class="fa fa-file-text-o title"></i>Logs</span></div>
+
+<dl>
+  <dt>Loki push URL:</dt>
+  <dd><input type="text" class="alloy-field" name="LOKI_URL" value="<?=a_val('LOKI_URL')?>" placeholder="http://10.10.1.21:3100/loki/api/v1/push"></dd>
+</dl>
+<blockquote class="inline_help"><p>Required. Use a LAN IP rather than a proxied hostname so log shipping does not depend on the reverse proxy being up.</p></blockquote>
+
+<dl>
+  <dt>Ship Docker container logs:</dt>
+  <dd><select name="DOCKER_LOGS"><?=a_yn('DOCKER_LOGS')?></select></dd>
+</dl>
+<blockquote class="inline_help"><p>Tails every container through the Docker socket. Streams are labelled <code>host</code>, <code>container</code> and <code>job="docker"</code>.</p></blockquote>
+
+<dl>
+  <dt>Exclude containers (regex):</dt>
+  <dd><input type="text" class="alloy-field" name="DOCKER_EXCLUDE" value="<?=a_val('DOCKER_EXCLUDE')?>" placeholder="e.g. jellyfin|plex"></dd>
+</dl>
+<blockquote class="inline_help"><p>Container names matching this regex are dropped at the shipper. Anchored full match. Allowed characters: letters, digits, _ . * + ? | ( ) $ -</p></blockquote>
+
+<dl>
+  <dt>Drop log lines older than (hours):</dt>
+  <dd><input type="number" min="1" max="9999" name="DROP_OLDER_HOURS" value="<?=a_val('DROP_OLDER_HOURS')?>"></dd>
+</dl>
+<blockquote class="inline_help"><p>Stops a restart or a long outage from replaying old container history into Loki.</p></blockquote>
+
+<dl>
+  <dt>Ship system logs:</dt>
+  <dd><select name="SYSTEM_LOGS"><?=a_yn('SYSTEM_LOGS')?></select></dd>
+</dl>
+<dl>
+  <dt>System log files:</dt>
+  <dd><input type="text" class="alloy-field" name="SYSTEM_LOG_PATHS" value="<?=a_val('SYSTEM_LOG_PATHS')?>"></dd>
+</dl>
+<blockquote class="inline_help"><p>Comma-separated absolute paths (globs allowed), no spaces. Labelled <code>job="system"</code> and <code>log_file</code>. New lines only: it never replays existing file content.</p></blockquote>
+
+<dl>
+  <dt>Syslog listener (host:port):</dt>
+  <dd><input type="text" name="SYSLOG_LISTEN" value="<?=a_val('SYSLOG_LISTEN')?>" placeholder="0.0.0.0:514 (empty = off)"></dd>
+</dl>
+<dl>
+  <dt>Syslog protocol:</dt>
+  <dd><select name="SYSLOG_PROTO"><?=a_sel('SYSLOG_PROTO', ['udp', 'tcp'])?></select></dd>
+</dl>
+<dl>
+  <dt>Syslog format:</dt>
+  <dd><select name="SYSLOG_FORMAT"><?=a_sel('SYSLOG_FORMAT', ['rfc3164', 'rfc5424'])?></select></dd>
+</dl>
+<blockquote class="inline_help"><p>Receive syslog from network gear (for example the UniFi gateway) and forward it to Loki as <code>job="syslog"</code> with <code>source_host</code> and <code>app</code> labels. Use this on one host only.</p></blockquote>
+
+<div class="title"><span class="left"><i class="fa fa-line-chart title"></i>Metrics (optional)</span></div>
+
+<dl>
+  <dt>Prometheus remote-write URL:</dt>
+  <dd><input type="text" class="alloy-field" name="METRICS_URL" value="<?=a_val('METRICS_URL')?>" placeholder="http://host:8428/api/v1/write"></dd>
+</dl>
+<dl>
+  <dt>Host metrics (node exporter):</dt>
+  <dd><select name="SYSTEM_METRICS"><?=a_yn('SYSTEM_METRICS')?></select></dd>
+</dl>
+<dl>
+  <dt>Container metrics (cAdvisor):</dt>
+  <dd><select name="DOCKER_METRICS"><?=a_yn('DOCKER_METRICS')?></select></dd>
+</dl>
+<dl>
+  <dt>Scrape interval:</dt>
+  <dd><input type="text" name="SCRAPE_INTERVAL" value="<?=a_val('SCRAPE_INTERVAL')?>"></dd>
+</dl>
+<blockquote class="inline_help"><p>Works with VictoriaMetrics or Prometheus. Container metrics add many series; off by default.</p></blockquote>
+
+<div class="title"><span class="left"><i class="fa fa-wrench title"></i>Advanced</span></div>
+
+<dl>
+  <dt>Alloy UI listen address:</dt>
+  <dd><input type="text" name="HTTP_LISTEN" value="<?=a_val('HTTP_LISTEN')?>"></dd>
+</dl>
+<blockquote class="inline_help"><p>The Alloy UI has no authentication. Use 127.0.0.1:12345 to keep it local.</p></blockquote>
+<dl>
+  <dt>Log level:</dt>
+  <dd><select name="LOG_LEVEL"><?=a_sel('LOG_LEVEL', ['debug', 'info', 'warn', 'error'])?></select></dd>
+</dl>
+<dl>
+  <dt>Data directory:</dt>
+  <dd><input type="text" class="alloy-field" name="DATA_DIR" value="<?=a_val('DATA_DIR')?>"></dd>
+</dl>
+<blockquote class="inline_help"><p>Holds Alloy's read positions so a restart does not re-ship logs. Keep it on the array or a cache pool, not in RAM.</p></blockquote>
+
+<dl>
+  <dt>Custom fragments:</dt>
+  <dd><code>/boot/config/plugins/alloy/custom/*.alloy</code></dd>
+</dl>
+<blockquote class="inline_help"><p>Any <code>.alloy</code> file placed there is added to the config. It can forward to <code>loki.write.default.receiver</code> and <code>prometheus.remote_write.default.receiver</code>.</p></blockquote>
+
+<dl>
+  <dt>&nbsp;</dt>
+  <dd>
+    <input type="submit" value="Apply">
+    <input type="button" value="Done" onclick="done()">
+  </dd>
+</dl>
+</form>
+
+<div class="title"><span class="left"><i class="fa fa-terminal title"></i>Alloy log</span></div>
+<p><input type="button" value="Refresh log" onclick="alloyLog()"></p>
+<pre id="alloy-log"></pre>
+
+<script>
+var ALLOY_EXEC = '/plugins/alloy/include/exec.php';
+var ALLOY_PORT = '12345';
+
+function alloyFmtUp(s) {
+  s = parseInt(s, 10) || 0;
+  var d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+  return (d ? d + 'd ' : '') + (h ? h + 'h ' : '') + m + 'm';
+}
+function alloyStatus() {
+  $.getJSON(ALLOY_EXEC, {action: 'status'}, function (r) {
+    if (!r.ok) { $('#a-state').text('status unavailable'); return; }
+    var s = r.status;
+    ALLOY_PORT = s.port || ALLOY_PORT;
+    $('#a-dot').css('background', s.running ? '#4c4' : '#c44');
+    $('#a-state').text(s.running ? 'running (PID ' + s.pid + ')' : 'stopped');
+    $('#a-ver').text((s.installed || 'not installed') + ' (pinned ' + s.pinned + ')');
+    $('#a-up').text(s.running ? alloyFmtUp(s.uptime) : '-');
+    $('#a-array').text(s.array ? 'started' : 'not started');
+  }).fail(function () { $('#a-state').text('status request failed'); });
+}
+function alloyAct(a) {
+  $('#alloy-out').text('Working...');
+  $.post(ALLOY_EXEC, {action: a, csrf_token: csrf_token}, function (r) {
+    $('#alloy-out').text(r.output || (r.ok ? 'OK' : 'failed'));
+    alloyStatus(); alloyLog();
+  }, 'json').fail(function () { $('#alloy-out').text('Request failed.'); });
+}
+function alloyView(a) {
+  $('#alloy-out').text('Working...');
+  $.getJSON(ALLOY_EXEC, {action: a}, function (r) {
+    $('#alloy-out').text(r.output || (r.ok ? 'OK' : 'failed'));
+  }).fail(function () { $('#alloy-out').text('Request failed.'); });
+}
+function alloyLog() {
+  $.getJSON(ALLOY_EXEC, {action: 'log', lines: 60}, function (r) { $('#alloy-log').text(r.output || '(empty)'); });
+}
+function alloyUI() { window.open('http://' + location.hostname + ':' + ALLOY_PORT + '/', '_blank'); }
+
+$(function () { alloyStatus(); alloyLog(); setInterval(alloyStatus, 5000); });
+</script>
