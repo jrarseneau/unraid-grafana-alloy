@@ -3,7 +3,7 @@
 
 Usage: build.py [--version YYYY.MM.DD] [--out PATH]
 """
-import base64, os, sys, datetime
+import base64, hashlib, os, sys, datetime
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(ROOT, "src")
@@ -94,7 +94,12 @@ def file_entry(name, content, mode=None, run=None, method=None):
         attrs += f' Run="{run}"'
     if method:
         attrs += f' Method="{method}"'
-    return f"<FILE {attrs}>\n<INLINE>{cdata(content.rstrip())}</INLINE>\n</FILE>\n"
+    body = content.rstrip()
+    # Unraid's plugin manager NEVER overwrites an existing file unless the entry carries a
+    # checksum that no longer matches (then it deletes and recreates it). Without <MD5>,
+    # a plugin update would silently keep the old files. It writes trim(INLINE) + "\n".
+    md5 = hashlib.md5((body + "\n").encode()).hexdigest()
+    return f"<FILE {attrs}>\n<INLINE>{cdata(body)}</INLINE>\n<MD5>{md5}</MD5>\n</FILE>\n"
 
 
 def main():

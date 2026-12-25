@@ -1,6 +1,6 @@
 <?xml version='1.0' standalone='yes'?>
 
-<PLUGIN name="grafana-alloy" author="jrarseneau" version="2026.12.24a" min="7.0.0" icon="grafana-alloy.png" pluginURL="https://raw.githubusercontent.com/jrarseneau/unraid-grafana-alloy/main/grafana-alloy.plg" support="https://github.com/jrarseneau/unraid-grafana-alloy/issues">
+<PLUGIN name="grafana-alloy" author="jrarseneau" version="2026.12.24b" min="7.0.0" icon="grafana-alloy.png" pluginURL="https://raw.githubusercontent.com/jrarseneau/unraid-grafana-alloy/main/grafana-alloy.plg" support="https://github.com/jrarseneau/unraid-grafana-alloy/issues">
 
 <CHANGES>
 ###2026.12.24
@@ -18,6 +18,7 @@
 <INLINE><![CDATA[ALLOY_VERSION=1.23.0
 ALLOY_SHA256=4f29754be839b01d336fc5cc1432a78f8e8c1dc6b827cc92d9f5adfcea5a7863
 ALLOY_URL_BASE=https://github.com/grafana/alloy/releases/download/v1.23.0]]></INLINE>
+<MD5>5a1bb79429c88cfbc407028d204798ae</MD5>
 </FILE>
 <FILE Name="/usr/local/emhttp/plugins/grafana-alloy/GrafanaAlloy.page" Mode="0644">
 <INLINE><![CDATA[Menu="Utilities"
@@ -487,6 +488,7 @@ function fragAct(action, name) {
 
 $(function () { alloyStatus(); alloyUpdStatus(); alloyLog(); secLoad(); srcLoad(); fragLoad(); setInterval(alloyStatus, 5000); setInterval(alloyUpdStatus, 15000); });
 </script>]]></INLINE>
+<MD5>9f1a94da01dcc3405f9923b523de2fee</MD5>
 </FILE>
 <FILE Name="/usr/local/emhttp/plugins/grafana-alloy/README.md" Mode="0644">
 <INLINE><![CDATA[**Grafana Alloy**
@@ -496,6 +498,7 @@ Runs [Grafana Alloy](https://grafana.com/docs/alloy/) natively on Unraid and shi
 - Alloy is pinned to a verified version and cached on the flash drive, so boot does not depend on the network.
 - The Alloy config is generated from the settings page. Extra fragments go in `/boot/config/plugins/grafana-alloy/custom/*.alloy`.
 - Alloy starts after Docker is up and stops before the array unmounts.]]></INLINE>
+<MD5>e1cbfd461387ba4354e6379bd0d966dd</MD5>
 </FILE>
 <FILE Name="/usr/local/emhttp/plugins/grafana-alloy/default.cfg" Mode="0644">
 <INLINE><![CDATA[SERVICE="no"
@@ -539,6 +542,7 @@ LOG_LEVEL="info"
 DATA_DIR="/var/lib/grafana-alloy/data"
 AUTO_UPDATE="no"
 AUTO_UPDATE_DELAY_DAYS="7"]]></INLINE>
+<MD5>695ab7684d619d230e5250b3fb3921a3</MD5>
 </FILE>
 <FILE Name="/usr/local/emhttp/plugins/grafana-alloy/event/docker_started" Mode="0755">
 <INLINE><![CDATA[#!/bin/bash
@@ -549,6 +553,7 @@ cfg_load
 [ "$(cfg SERVICE)" = yes ] || exit 0
 setsid $E/scripts/rc.grafana-alloy start >/dev/null 2>&1 &
 exit 0]]></INLINE>
+<MD5>e92ca9775080d24aecdccaed13c1cef0</MD5>
 </FILE>
 <FILE Name="/usr/local/emhttp/plugins/grafana-alloy/event/started" Mode="0755">
 <INLINE><![CDATA[#!/bin/bash
@@ -559,12 +564,14 @@ cfg_load
 [ "$(cfg SERVICE)" = yes ] || exit 0
 setsid $E/scripts/rc.grafana-alloy start --wait-docker >/dev/null 2>&1 &
 exit 0]]></INLINE>
+<MD5>5b7e87eb0b6deec0d8dee4c0c84a2bea</MD5>
 </FILE>
 <FILE Name="/usr/local/emhttp/plugins/grafana-alloy/event/stopping_svcs" Mode="0755">
 <INLINE><![CDATA[#!/bin/bash
 # Array is stopping: stop Alloy before /mnt/user (its data dir) is unmounted.
 /usr/local/emhttp/plugins/grafana-alloy/scripts/rc.grafana-alloy stop >/dev/null 2>&1
 exit 0]]></INLINE>
+<MD5>43ad3ce8b2e0732ad07caf4ecc09e19b</MD5>
 </FILE>
 <FILE Name="/usr/local/emhttp/plugins/grafana-alloy/include/exec.php" Mode="0644">
 <INLINE><![CDATA[<?PHP
@@ -674,6 +681,7 @@ if ($action === 'log' && $method === 'GET') {
 } else {
   bad('bad request');
 }]]></INLINE>
+<MD5>e758d508221c7775e2fef46f9c567e48</MD5>
 </FILE>
 <FILE Name="/usr/local/emhttp/plugins/grafana-alloy/scripts/apply.sh" Mode="0755">
 <INLINE><![CDATA[#!/bin/bash
@@ -698,6 +706,7 @@ else
   "$RC" stop
   echo "Alloy is disabled (it will not start with the array)."
 fi]]></INLINE>
+<MD5>83396c088835aa129c9e6a70bc8d5667</MD5>
 </FILE>
 <FILE Name="/usr/local/emhttp/plugins/grafana-alloy/scripts/common.sh" Mode="0755">
 <INLINE><![CDATA[#!/bin/bash
@@ -936,6 +945,7 @@ manage_cron() {
   if command -v update_cron >/dev/null 2>&1; then update_cron >/dev/null 2>&1; fi
   return 0
 }]]></INLINE>
+<MD5>b97bb7f3900450236bcde69a14bd7cad</MD5>
 </FILE>
 <FILE Name="/usr/local/emhttp/plugins/grafana-alloy/scripts/genconfig.sh" Mode="0755">
 <INLINE><![CDATA[#!/bin/bash
@@ -1318,6 +1328,7 @@ EOF
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
   genconfig "${1:-$CONF_DIR}"
 fi]]></INLINE>
+<MD5>b0f98a9df105509342962b5e340cb538</MD5>
 </FILE>
 <FILE Name="/usr/local/emhttp/plugins/grafana-alloy/scripts/install-binary.sh" Mode="0755">
 <INLINE><![CDATA[#!/bin/bash
@@ -1364,6 +1375,7 @@ mv -f "$BIN.new" "$BIN"
 # keep only the current package on flash
 for old in "$PKG_DIR"/alloy-*-linux-amd64.zip; do [ "$old" = "$zip" ] || rm -f "$old"; done
 echo "Alloy v$ver installed."]]></INLINE>
+<MD5>0a1e48ef7d724a0c4f8a67bc58e200bb</MD5>
 </FILE>
 <FILE Name="/usr/local/emhttp/plugins/grafana-alloy/scripts/manage.sh" Mode="0755">
 <INLINE><![CDATA[#!/bin/bash
@@ -1532,6 +1544,7 @@ cmd_secret_status() {
   done
   printf '}\n'
 }]]></INLINE>
+<MD5>546b473a2a9a2236ad05c96c58526913</MD5>
 </FILE>
 <FILE Name="/usr/local/emhttp/plugins/grafana-alloy/scripts/rc.grafana-alloy" Mode="0755">
 <INLINE><![CDATA[#!/bin/bash
@@ -1724,6 +1737,7 @@ case "$1" in
   secret-status) cmd_secret_status ;;
   *) echo "Usage: $0 {start [--wait-docker]|stop|restart|reload|status [--json]|validate|config|test|frag-*|sources-*|secret-*}"; exit 1 ;;
 esac]]></INLINE>
+<MD5>68e99245feac777f095d120a839c28b1</MD5>
 </FILE>
 <FILE Name="/usr/local/emhttp/plugins/grafana-alloy/scripts/update-alloy.sh" Mode="0755">
 <INLINE><![CDATA[#!/bin/bash
@@ -1871,6 +1885,7 @@ rm -f "$prev"
 record "Updated Alloy v$cur -> v$latest."
 notify normal "Alloy updated" "Grafana Alloy was updated from v$cur to v$latest."
 exit 0]]></INLINE>
+<MD5>09c5e34099097af6e33e8334d4774749</MD5>
 </FILE>
 <FILE Name="/etc/logrotate.d/grafana-alloy" Mode="0644">
 <INLINE><![CDATA[/var/log/grafana-alloy.log {
@@ -1880,9 +1895,11 @@ exit 0]]></INLINE>
   missingok
   notifempty
 }]]></INLINE>
+<MD5>411f59449e7820a18a60cb3f2a2b8736</MD5>
 </FILE>
 <FILE Name="/tmp/grafana-alloy-icon.b64">
 <INLINE><![CDATA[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]]></INLINE>
+<MD5>7d33e3fd187daec4c1cc6cc99a87601e</MD5>
 </FILE>
 <FILE Name="/tmp/grafana-alloy-install.sh" Run="/bin/bash">
 <INLINE><![CDATA[#!/bin/bash
@@ -1908,6 +1925,7 @@ if [ "$(cfg SERVICE)" = yes ] && array_started; then
   fi
 fi
 echo "==> Grafana Alloy (community) installed. Configure it under Settings > Utilities > Grafana Alloy."]]></INLINE>
+<MD5>ddf806f6001a13c8d477500f8dad5e43</MD5>
 </FILE>
 <FILE Name="/tmp/grafana-alloy-remove.sh" Run="/bin/bash" Method="remove">
 <INLINE><![CDATA[#!/bin/bash
@@ -1916,5 +1934,6 @@ rm -f /etc/rc.d/rc.grafana-alloy /usr/local/sbin/rc.grafana-alloy /usr/local/bin
 command -v update_cron >/dev/null 2>&1 && update_cron >/dev/null 2>&1
 rm -rf /usr/local/emhttp/plugins/grafana-alloy /var/lib/grafana-alloy
 echo "Grafana Alloy plugin removed. Settings, custom fragments and the cached package are kept in /boot/config/plugins/grafana-alloy/"]]></INLINE>
+<MD5>0458e5b6b6f786b06b65bfe131e9b906</MD5>
 </FILE>
 </PLUGIN>

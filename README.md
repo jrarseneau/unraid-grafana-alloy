@@ -101,7 +101,7 @@ Remove it from **Plugins**. Settings, custom fragments and the cached package ar
 
 ```
 tools/fetch-alloy.sh                      # downloads the pinned Alloy, verifies SHA256, prints binary and zip paths
-ALLOY_TEST_BIN=... ALLOY_TEST_ZIP=... bash tests/run-tests.sh      # 175 off-box checks against the real binary
+ALLOY_TEST_BIN=... ALLOY_TEST_ZIP=... bash tests/run-tests.sh      # 177 off-box checks against the real binary
 python3 build.py --version YYYY.MM.DD     # regenerates grafana-alloy.plg from src/
 ```
 
