@@ -194,7 +194,7 @@ rm -f "$SB/loki-bodies.bin" "$SB/loki-posts.log"; : > "$SB/grafana-alloy.log"
 setcfg "${BASE[@]}" HOST_LABEL=testhost HOST_LABEL_NAME=hostname EXTRA_LABELS=namespace=unraid \
   "SYSTEM_LOG_PATHS=$PL/*" SYSTEM_JOB=unraid/system 'SYSTEM_EXCLUDE=.+[.](gz|[0-9]+|old|bak)|.*/(btmp|wtmp)' \
   SYSTEM_TAIL_FROM_END=no DOCKER_JOB=docker/containers DOCKER_APP_LABEL=yes DOCKER_IMAGE_LABEL=yes \
-  METRICS_URL=http://127.0.0.1:3199/api/v1/write SYSTEM_METRICS=yes SYSTEM_METRICS_JOB=stewie_node SCRAPE_INTERVAL=15s
+  METRICS_URL=http://127.0.0.1:3199/api/v1/write SYSTEM_METRICS=yes SYSTEM_METRICS_JOB=custom_node SCRAPE_INTERVAL=15s
 check "preset config starts"                       "$RC" restart
 grep -q "\"__path__\" = \"$PL/\*\"" "$SB/run/conf/20-system-logs.alloy" && ok "a glob in SYSTEM_LOG_PATHS stays a glob in the generated config (not expanded by the shell)" || bad "glob was expanded at generation time"
 touch "$PL/created-after-start.log"; echo "late-file-content-OK" >> "$PL/created-after-start.log"
@@ -214,7 +214,7 @@ grep -aq 'app="alloy-plugin-test"' "$D"        && ok "docker app label"         
 grep -aq 'image="' "$D"                        && ok "docker image label"                       || bad "image label missing"
 fi
 grep -q '/api/v1/write' "$SB/loki-posts.log"   && ok "metrics remote_write posted"              || bad "no metrics push"
-grep -aq 'stewie_node' "$D" && ! grep -aq 'integrations/unix' "$D" && ok "metrics job label is the configured one (not integrations/unix)" || bad "metrics job label wrong: $(grep -a -o 'integrations/[a-z]*' "$D" | sort -u | tr '\n' ' ')"
+grep -aq 'custom_node' "$D" && ! grep -aq 'integrations/unix' "$D" && ok "metrics job label is the configured one (not integrations/unix)" || bad "metrics job label wrong: $(grep -a -o 'integrations/[a-z]*' "$D" | sort -u | tr '\n' ' ')"
 grep -q 'grafana-alloy\[\.\]log' "$SB/run/conf/20-system-logs.alloy" && ok "the plugin's own log is always excluded from shipping" || bad "own log not excluded"
 grep -aq 'job="legacy"\|legacy' "$D"           && ok "custom fragment forwards to prometheus.remote_write.default" || bad "legacy fragment metrics missing"
 ! grep -qi 'is a directory' "$SB/grafana-alloy.log"    && ok "directories matched by the glob do not error" || bad "directory read error in alloy.log"
