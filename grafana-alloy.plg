@@ -1,6 +1,6 @@
 <?xml version='1.0' standalone='yes'?>
 
-<PLUGIN name="grafana-alloy" author="jrarseneau" version="2026.12.24b" min="7.0.0" icon="grafana-alloy.png" pluginURL="https://raw.githubusercontent.com/jrarseneau/unraid-grafana-alloy/main/grafana-alloy.plg" support="https://github.com/jrarseneau/unraid-grafana-alloy/issues">
+<PLUGIN name="grafana-alloy" author="jrarseneau" version="2026.12.24c" min="7.0.0" icon="grafana-alloy.png" pluginURL="https://raw.githubusercontent.com/jrarseneau/unraid-grafana-alloy/main/grafana-alloy.plg" support="https://github.com/jrarseneau/unraid-grafana-alloy/issues">
 
 <CHANGES>
 ###2026.12.24
@@ -166,7 +166,7 @@ function a_sel($k, $opts) { global $cfg; $c = $cfg[$k] ?? ''; $h = ''; foreach (
   <dt>System log files:</dt>
   <dd><input type="text" class="alloy-field" name="SYSTEM_LOG_PATHS" value="<?=a_val('SYSTEM_LOG_PATHS')?>"></dd>
 </dl>
-<blockquote class="inline_help"><p>Comma-separated absolute paths (globs allowed), no spaces, for example <code>/var/log/syslog,/var/log/*</code>. The <code>log_file</code> label is the file name without a trailing <code>.log</code>.</p></blockquote>
+<blockquote class="inline_help"><p>Comma-separated absolute paths (globs allowed; spaces are fine), for example <code>/var/log/syslog,/var/log/*</code>. The <code>log_file</code> label is the file name without a trailing <code>.log</code>.</p></blockquote>
 
 <dl>
   <dt>System job label:</dt>
@@ -488,7 +488,7 @@ function fragAct(action, name) {
 
 $(function () { alloyStatus(); alloyUpdStatus(); alloyLog(); secLoad(); srcLoad(); fragLoad(); setInterval(alloyStatus, 5000); setInterval(alloyUpdStatus, 15000); });
 </script>]]></INLINE>
-<MD5>9f1a94da01dcc3405f9923b523de2fee</MD5>
+<MD5>c5d15f5ddbedab2665e1f028e62f8a84</MD5>
 </FILE>
 <FILE Name="/usr/local/emhttp/plugins/grafana-alloy/README.md" Mode="0644">
 <INLINE><![CDATA[**Grafana Alloy**
@@ -787,7 +787,7 @@ validate_cfg() {
   chk SYSTEM_DROP_OLDER_HOURS '^[0-9]{1,4}$' "whole hours, 0 = off"
   chk DOCKER_METRICS_JOB "$re_job" "letters, digits, _ . / - (max 64)"
   chk SYSTEM_METRICS_JOB "$re_job" "letters, digits, _ . / - (max 64)"
-  chk SYSTEM_LOG_PATHS '^$|^(/[A-Za-z0-9_./*?-]+)(,/[A-Za-z0-9_./*?-]+)*$' "comma separated absolute paths (no spaces)"
+  chk SYSTEM_LOG_PATHS '^$|^(/[A-Za-z0-9_./*? -]+)(,/[A-Za-z0-9_./*? -]+)*$' "comma separated absolute paths or globs (letters digits _ . / * ? - and spaces)"
   chk SYSLOG_LISTEN    '^$|^[A-Za-z0-9.-]+:[0-9]{1,5}$' "host:port, e.g. 0.0.0.0:514, or empty"
   chk SYSLOG_PROTO     '^(udp|tcp)$' "must be udp or tcp"
   chk SYSLOG_FORMAT    '^(rfc3164|rfc5424)$' "must be rfc3164 or rfc5424"
@@ -918,7 +918,7 @@ RE_LABELS='^$|^[A-Za-z_][A-Za-z0-9_]*=[A-Za-z0-9_./:-]+(,[A-Za-z_][A-Za-z0-9_]*=
 validate_source_row() {
   local name=$1 path=$2 job=$3 labels=$4 excl=$5 fromstart=$6 drop=$7 enabled=$8 bad=0
   [[ $name =~ ^[a-z][a-z0-9_]{0,31}$ ]]              || { echo "name '$name': lowercase letters, digits, _ (start with a letter, max 32)"; bad=1; }
-  [[ $path =~ ^/[A-Za-z0-9_./*?-]+$ ]]               || { echo "$name: path must be an absolute path/glob (letters digits _ . / * ? -)"; bad=1; }
+  [[ $path =~ ^/[A-Za-z0-9_./*?\ -]+$ ]]             || { echo "$name: path must be an absolute path/glob (letters digits _ . / * ? - and spaces)"; bad=1; }
   [[ $job =~ $RE_JOB ]]                              || { echo "$name: job: letters digits _ . / - (max 64)"; bad=1; }
   [[ $labels =~ $RE_LABELS ]]                        || { echo "$name: labels: key=value pairs separated by commas"; bad=1; }
   if [[ $labels =~ (^|,)(job|filename|log_file|__[A-Za-z0-9_]*)= ]]; then echo "$name: labels may not set job, filename, log_file or names starting with __"; bad=1; fi
@@ -945,7 +945,7 @@ manage_cron() {
   if command -v update_cron >/dev/null 2>&1; then update_cron >/dev/null 2>&1; fi
   return 0
 }]]></INLINE>
-<MD5>b97bb7f3900450236bcde69a14bd7cad</MD5>
+<MD5>749998605243f285c6f7b4488a004a2d</MD5>
 </FILE>
 <FILE Name="/usr/local/emhttp/plugins/grafana-alloy/scripts/genconfig.sh" Mode="0755">
 <INLINE><![CDATA[#!/bin/bash
@@ -1699,7 +1699,16 @@ cmd_status() {
 
 cmd_update_now() {
   if ! flock -n 8 8>"$LOCKFILE.update"; then echo "An update is already running."; return 0; fi
+  local before; before=$(cat "$RUNDIR/update.state" 2>/dev/null)
   setsid "$EMHTTP/scripts/update-alloy.sh" --now >>"$LOGFILE" 2>&1 9>&- 8>&- </dev/null &
+  # return only once the updater holds its lock (or has already finished), so a status poll
+  # right after this call never sees a "not updating" gap
+  local i
+  for i in $(seq 1 50); do
+    flock -n 8 8>"$LOCKFILE.update" || break
+    [ "$(cat "$RUNDIR/update.state" 2>/dev/null)" != "$before" ] && break
+    sleep 0.1
+  done
   echo "Update started. Progress and the result appear in the status line below."
 }
 
@@ -1737,7 +1746,7 @@ case "$1" in
   secret-status) cmd_secret_status ;;
   *) echo "Usage: $0 {start [--wait-docker]|stop|restart|reload|status [--json]|validate|config|test|frag-*|sources-*|secret-*}"; exit 1 ;;
 esac]]></INLINE>
-<MD5>68e99245feac777f095d120a839c28b1</MD5>
+<MD5>9a99c735f00bcf62a0ba544d74afd4b2</MD5>
 </FILE>
 <FILE Name="/usr/local/emhttp/plugins/grafana-alloy/scripts/update-alloy.sh" Mode="0755">
 <INLINE><![CDATA[#!/bin/bash

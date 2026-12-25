@@ -76,7 +76,7 @@ validate_cfg() {
   chk SYSTEM_DROP_OLDER_HOURS '^[0-9]{1,4}$' "whole hours, 0 = off"
   chk DOCKER_METRICS_JOB "$re_job" "letters, digits, _ . / - (max 64)"
   chk SYSTEM_METRICS_JOB "$re_job" "letters, digits, _ . / - (max 64)"
-  chk SYSTEM_LOG_PATHS '^$|^(/[A-Za-z0-9_./*?-]+)(,/[A-Za-z0-9_./*?-]+)*$' "comma separated absolute paths (no spaces)"
+  chk SYSTEM_LOG_PATHS '^$|^(/[A-Za-z0-9_./*? -]+)(,/[A-Za-z0-9_./*? -]+)*$' "comma separated absolute paths or globs (letters digits _ . / * ? - and spaces)"
   chk SYSLOG_LISTEN    '^$|^[A-Za-z0-9.-]+:[0-9]{1,5}$' "host:port, e.g. 0.0.0.0:514, or empty"
   chk SYSLOG_PROTO     '^(udp|tcp)$' "must be udp or tcp"
   chk SYSLOG_FORMAT    '^(rfc3164|rfc5424)$' "must be rfc3164 or rfc5424"
@@ -207,7 +207,7 @@ RE_LABELS='^$|^[A-Za-z_][A-Za-z0-9_]*=[A-Za-z0-9_./:-]+(,[A-Za-z_][A-Za-z0-9_]*=
 validate_source_row() {
   local name=$1 path=$2 job=$3 labels=$4 excl=$5 fromstart=$6 drop=$7 enabled=$8 bad=0
   [[ $name =~ ^[a-z][a-z0-9_]{0,31}$ ]]              || { echo "name '$name': lowercase letters, digits, _ (start with a letter, max 32)"; bad=1; }
-  [[ $path =~ ^/[A-Za-z0-9_./*?-]+$ ]]               || { echo "$name: path must be an absolute path/glob (letters digits _ . / * ? -)"; bad=1; }
+  [[ $path =~ ^/[A-Za-z0-9_./*?\ -]+$ ]]             || { echo "$name: path must be an absolute path/glob (letters digits _ . / * ? - and spaces)"; bad=1; }
   [[ $job =~ $RE_JOB ]]                              || { echo "$name: job: letters digits _ . / - (max 64)"; bad=1; }
   [[ $labels =~ $RE_LABELS ]]                        || { echo "$name: labels: key=value pairs separated by commas"; bad=1; }
   if [[ $labels =~ (^|,)(job|filename|log_file|__[A-Za-z0-9_]*)= ]]; then echo "$name: labels may not set job, filename, log_file or names starting with __"; bad=1; fi

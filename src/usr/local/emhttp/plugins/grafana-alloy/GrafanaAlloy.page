@@ -143,7 +143,7 @@ function a_sel($k, $opts) { global $cfg; $c = $cfg[$k] ?? ''; $h = ''; foreach (
   <dt>System log files:</dt>
   <dd><input type="text" class="alloy-field" name="SYSTEM_LOG_PATHS" value="<?=a_val('SYSTEM_LOG_PATHS')?>"></dd>
 </dl>
-<blockquote class="inline_help"><p>Comma-separated absolute paths (globs allowed), no spaces, for example <code>/var/log/syslog,/var/log/*</code>. The <code>log_file</code> label is the file name without a trailing <code>.log</code>.</p></blockquote>
+<blockquote class="inline_help"><p>Comma-separated absolute paths (globs allowed; spaces are fine), for example <code>/var/log/syslog,/var/log/*</code>. The <code>log_file</code> label is the file name without a trailing <code>.log</code>.</p></blockquote>
 
 <dl>
   <dt>System job label:</dt>

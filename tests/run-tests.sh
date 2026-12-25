@@ -52,7 +52,8 @@ check  "defaults + LOKI_URL valid"                v
 nocheck "empty LOKI_URL rejected (strict)"        v LOKI_URL=
 nocheck "quote injection in LOKI_URL rejected"    v 'LOKI_URL=http://x";evil="'
 nocheck "shell metachar in HOST_LABEL rejected"   v 'HOST_LABEL=a$(id)b'
-nocheck "newline-ish / space in log paths"        v 'SYSTEM_LOG_PATHS=/var/log/a b'
+nocheck "quote in log paths rejected"             v 'SYSTEM_LOG_PATHS=/var/log/a"b'
+check  "spaces in log paths allowed (Plex-style)"  v 'SYSTEM_LOG_PATHS=/mnt/user/appdata/plex/Library/Application Support/Plex Media Server/Logs/*.log'
 nocheck "relative DATA_DIR rejected"              v DATA_DIR=data
 nocheck "DATA_DIR with .. rejected"               v DATA_DIR=/mnt/../etc
 nocheck "bad yes/no rejected"                     v DOCKER_LOGS=maybe
@@ -289,8 +290,10 @@ check "delete ok.alloy"                            "$RC" frag-delete ok.alloy
 # ---- log sources (backend) ----
 SRCD="$SB/srcdir"; mkdir -p "$SRCD"
 echo "nzb-line-OK" > "$SRCD/nzbget-1.log"; echo "rotated-MUST-NOT-SHIP" > "$SRCD/nzbget-1.log.1"; echo "ghost-MUST-NOT-SHIP" > "$SRCD/ghost.log"
+mkdir -p "$SRCD/Application Support/Plex Media Server"; echo "spaced-path-line-OK" > "$SRCD/Application Support/Plex Media Server/plex.log"
 ROWS="nzbget;$SRCD/nzbget-*;apps/nzbget;app=nzbget,container=nzbget;.+[.][0-9]+;yes;0;yes
-ghost;$SRCD/ghost.log;apps/ghost;;;yes;0;no"
+ghost;$SRCD/ghost.log;apps/ghost;;;yes;0;no
+plex;$SRCD/Application Support/Plex Media Server/*.log;apps/plex;app=plex;;yes;0;yes"
 printf '%s\n' "$ROWS" | "$RC" sources-save >/dev/null && ok "valid sources saved" || bad "valid sources not saved"
 "$RC" sources-get | grep -q '^nzbget;' && ok "sources-get returns rows" || bad "sources-get failed"
 BEFORE=$(md5sum < "$SB/boot/sources.conf")
@@ -314,6 +317,7 @@ python3 -I "$HERE/tests/decode_bodies.py" "$SB/loki-bodies.bin" > "$SB/auth-deco
 A="$SB/auth-decoded.txt"
 grep -aq 'app="nzbget"' "$A" && grep -aq 'container="nzbget"' "$A" && grep -aq 'job="apps/nzbget"' "$A" && ok "source row labels applied (app, container, job)" || bad "source labels missing"
 grep -aq 'nzb-line-OK' "$A" && ok "source file shipped" || bad "source file content missing"
+grep -aq 'spaced-path-line-OK' "$A" && grep -aq 'app="plex"' "$A" && ok "a path containing spaces works (Plex-style)" || bad "path with spaces not shipped"
 grep -aq 'log_file="nzbget-1"' "$A" && ok "source log_file label derived from the real file name" || bad "source log_file missing"
 ! grep -aq 'MUST-NOT-SHIP' "$A" && ok "source exclude regex and disabled rows respected" || bad "excluded/disabled source content shipped"
 grep -aq 'authhost' "$A" && ok "host label set" || bad "host label missing"
