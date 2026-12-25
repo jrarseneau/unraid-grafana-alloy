@@ -53,12 +53,12 @@ genconfig() {
   # Extra static labels for every log stream: "k=v,k=v" -> Alloy object lines.
   local extra="" kv
   if [ -n "$(cfg EXTRA_LABELS)" ]; then
-    local IFS=','
-    for kv in $(cfg EXTRA_LABELS); do
+    local -a pairs=()
+    IFS=',' read -ra pairs <<<"$(cfg EXTRA_LABELS)"
+    for kv in "${pairs[@]}"; do
       extra+="    ${kv%%=*} = \"$(aq "${kv#*=}")\",
 "
     done
-    unset IFS
   fi
 
   rm -rf "$out" && mkdir -p "$out" || { echo "cannot create $out"; return 1; }
@@ -149,13 +149,15 @@ EOF
 
   # ---------------------------------------------------------------- system logs
   if [ "$(cfg SYSTEM_LOGS)" = yes ] && [ -n "$(cfg SYSTEM_LOG_PATHS)" ]; then
+    # NOTE: split with read -ra, never an unquoted expansion: the shell would otherwise
+    # expand a glob such as /var/log/* into today's file list instead of leaving it for Alloy.
     local targets="" p
-    local IFS=','
-    for p in $(cfg SYSTEM_LOG_PATHS); do
+    local -a paths=()
+    IFS=',' read -ra paths <<<"$(cfg SYSTEM_LOG_PATHS)"
+    for p in "${paths[@]}"; do
       targets+="    {\"__path__\" = \"$(aq "$p")\", \"job\" = \"$(aq "$(cfg SYSTEM_JOB)")\"},
 "
     done
-    unset IFS
     local src="local.file_match.plugin_system_logs.targets" filter=""
     if [ -n "$(cfg SYSTEM_EXCLUDE)" ]; then
       filter="

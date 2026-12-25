@@ -195,6 +195,8 @@ setcfg "${BASE[@]}" HOST_LABEL=testhost HOST_LABEL_NAME=hostname EXTRA_LABELS=na
   SYSTEM_TAIL_FROM_END=no DOCKER_JOB=docker/containers DOCKER_APP_LABEL=yes DOCKER_IMAGE_LABEL=yes \
   METRICS_URL=http://127.0.0.1:3199/api/v1/write SYSTEM_METRICS=yes SYSTEM_METRICS_JOB=node SCRAPE_INTERVAL=15s
 check "preset config starts"                       "$RC" restart
+grep -q "\"__path__\" = \"$PL/\*\"" "$SB/run/conf/20-system-logs.alloy" && ok "a glob in SYSTEM_LOG_PATHS stays a glob in the generated config (not expanded by the shell)" || bad "glob was expanded at generation time"
+touch "$PL/created-after-start.log"; echo "late-file-content-OK" >> "$PL/created-after-start.log"
 sleep 28
 python3 -I "$HERE/tests/decode_bodies.py" "$SB/loki-bodies.bin" > "$SB/preset-decoded.txt" 2>&1
 D="$SB/preset-decoded.txt"
@@ -202,6 +204,7 @@ grep -aq 'hostname="testhost"' "$D"            && ok "custom host label name (ho
 grep -aq 'namespace="unraid"' "$D"             && ok "extra label namespace=unraid"             || bad "namespace label missing"
 grep -aq 'job="unraid/system"' "$D"            && ok "custom system job label"                  || bad "system job missing"
 grep -aq 'log_file="nginx"' "$D" && grep -aq 'log_file="syslog"' "$D" && ok "log_file derived per file from a glob" || bad "per-file log_file labels missing"
+grep -aq 'late-file-content-OK' "$D" && ok "a file created after start is picked up by the glob" || bad "glob did not pick up a new file"
 grep -aq 'nginx-log-content-OK' "$D" && grep -aq 'plain-syslog-content-OK' "$D" && ok "glob files shipped from start of file (tail_from_end=no)" || bad "glob content missing"
 ! grep -aq 'MUST-NOT' "$D"                     && ok "rotated/gz/btmp files excluded by regex"  || bad "excluded file content leaked"
 [ -z "$DOCKER_TEST" ] || { grep -aq 'job="docker/containers"' "$D" && ok "custom docker job label" || bad "docker job missing"; }
