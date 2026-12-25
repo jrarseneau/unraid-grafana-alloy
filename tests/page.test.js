@@ -22,6 +22,8 @@ const data = {
   frag_list: { ok: true, fragments: [{ name: 'a.alloy', state: 'enabled', size: 120 }, { name: '<b>evil</b>.alloy', state: 'disabled', size: 5 }] },
   frag_get: { ok: true, output: '// body of a.alloy' },
   log: { ok: true, output: 'ts=1 level=info msg=hello' },
+  update_status: { ok: true, update: { updating: false, last_check: 1798000000, result: 'Alloy v1.23.0 is up to date (latest release v1.23.0).' } },
+  update_check: { ok: true, output: 'Update available: v1.24.0 (current v1.23.0), released 9 day(s) ago.' },
 };
 w.$.getJSON = function (url, d, cb) { const r = data[d.action] || { ok: true, output: '' }; setTimeout(() => cb(r), 0); return { fail() { return this; } }; };
 w.$.post = function (url, d, cb) { posts.push(d); setTimeout(() => cb({ ok: true, output: 'OK:' + d.action }), 0); return { fail() { return this; } }; };
@@ -86,6 +88,15 @@ const wait = (ms) => new Promise(r => setTimeout(r, ms));
   ok($('#sec-loki-token').val() === '', 'secret input is cleared after saving');
   w.secSave('loki-password'); ok(alerts.some(a => /Enter a value/.test(a)), 'empty secret is refused client-side');
 
+  // updates
+  ok($('#a-upd').text().includes('up to date'), 'update status line shows the last result');
+  w.alloyUpdateNow(); await wait(20);
+  ok(posts.some(p => p.action === 'update_now' && p.csrf_token === 'TOKEN123'), 'Update Alloy now posts update_now (after confirm) with csrf token');
+  w.alloyView('update_check'); await wait(20);
+  ok($('#alloy-out').text().includes('Update available: v1.24.0'), 'Check for Alloy update shows the result');
+  data.update_status.update.updating = true; w.alloyUpdStatus(); await wait(20);
+  ok($('#a-upd').text() === 'updating now...', 'status shows progress while an update runs');
+
   // actions + UI link
   w.alloyAct('restart'); await wait(20);
   ok(posts.some(p => p.action === 'restart' && p.csrf_token === 'TOKEN123'), 'Restart posts with csrf token');
@@ -102,7 +113,7 @@ const wait = (ms) => new Promise(r => setTimeout(r, ms));
   ok(f.find('select[name="LOKI_AUTH"]').val() === 'basic' && f.find('select[name="SYSTEM_TAIL_FROM_END"]').val() === 'no', 'saved selects pre-selected');
   const names = new Set(f.find('[name]').map((i, e) => e.name).get());
   ['HOST_LABEL_NAME', 'EXTRA_LABELS', 'LOKI_AUTH', 'LOKI_TENANT', 'LOKI_TLS_SKIP_VERIFY', 'LOKI_CA_FILE', 'DOCKER_JOB', 'DOCKER_APP_LABEL', 'DOCKER_IMAGE_LABEL',
-   'SYSTEM_EXCLUDE', 'SYSTEM_TAIL_FROM_END', 'METRICS_AUTH', 'METRICS_TENANT', 'HTTP_LISTEN', 'DATA_DIR'].forEach(n => ok(names.has(n), 'form has field ' + n));
+   'SYSTEM_EXCLUDE', 'SYSTEM_TAIL_FROM_END', 'METRICS_AUTH', 'METRICS_TENANT', 'HTTP_LISTEN', 'DATA_DIR', 'AUTO_UPDATE', 'AUTO_UPDATE_DELAY_DAYS'].forEach(n => ok(names.has(n), 'form has field ' + n));
   console.log(`\nJS RESULT: ${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
 })();

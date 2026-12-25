@@ -20,8 +20,9 @@ $in     = $method === 'POST' ? $_POST : $_GET;
 $action = $in['action'] ?? '';
 
 $read  = ['status' => 'status --json', 'validate' => 'validate', 'config' => 'config', 'test' => 'test',
-          'frag_list' => 'frag-list', 'sources_get' => 'sources-get', 'secret_status' => 'secret-status'];
-$write = ['start' => 'start', 'stop' => 'stop', 'restart' => 'restart', 'reload' => 'reload'];
+          'frag_list' => 'frag-list', 'sources_get' => 'sources-get', 'secret_status' => 'secret-status',
+          'update_status' => 'update-status', 'update_check' => 'update-check'];
+$write = ['start' => 'start', 'stop' => 'stop', 'restart' => 'restart', 'reload' => 'reload', 'update_now' => 'update-now'];
 
 function alloy_run(string $sub, ?string $stdin = null): array {
   $cmd = escapeshellcmd(ALLOY_RC) . ' ' . $sub . ' 2>&1';
@@ -53,6 +54,9 @@ if ($action === 'log' && $method === 'GET') {
   if ($action === 'status') {
     $st = json_decode($r['output'], true);
     echo json_encode(['ok' => is_array($st), 'status' => $st, 'output' => is_array($st) ? '' : $r['output']]);
+  } elseif ($action === 'update_status') {
+    $st = json_decode($r['output'], true);
+    echo json_encode(['ok' => is_array($st), 'update' => $st]);
   } elseif ($action === 'secret_status') {
     $st = json_decode($r['output'], true);
     echo json_encode(['ok' => is_array($st), 'secrets' => $st]);

@@ -38,6 +38,7 @@ and stops before the array unmounts.
 | Metrics | host (node exporter) and container (cAdvisor) metrics to a remote-write URL |
 | Endpoints | Loki and metrics: basic auth or bearer token, tenant ID (`X-Scope-OrgID`), CA file, skip TLS verify |
 | Labels | host label name and value, static labels on every stream |
+| Alloy updates | optional automatic updates of the Alloy binary (see below), "Check for update" and "Update now" buttons |
 | Advanced | Alloy UI listen address, log level, data directory |
 | Custom fragments | write any Alloy configuration in the GUI; it is validated before it is saved |
 
@@ -61,6 +62,24 @@ forward to `loki.write.default.receiver` (always present) and `prometheus.remote
 metrics URL is set). Saving, enabling, disabling and deleting a fragment validates the *whole* configuration with the
 real Alloy first and refuses any change that would stop Alloy from loading.
 
+### Automatic Alloy updates
+
+Off by default. When on, a daily check (a cron entry, at a time derived from the server's hostname) installs a new Alloy
+release only if **all** of these hold:
+
+1. it is the latest *stable* GitHub release (never a pre-release) and in the **same major version** as the current one;
+2. it is at least *N* days old (default 7), so a bad release can be pulled before you receive it;
+3. the zip matches the SHA256 published in that release's `SHA256SUMS`;
+4. the new binary reports the expected version and **accepts the configuration this server currently uses**;
+5. after the switch Alloy answers its ready check within a minute. If it does not, the previous binary is restored
+   and started again automatically.
+
+You get an Unraid notification for each outcome. The new version is recorded on flash, so a reboot keeps it; a later
+plugin release that pins a newer Alloy simply takes over. A new major version is never installed automatically.
+"Check for Alloy update" and "Update Alloy now" are on the status panel; "now" skips the waiting period but none of the
+safety checks. Note that SHA256SUMS comes from the same GitHub release as the zip, so it protects against corruption and
+mismatches, not against a compromised upstream release; the waiting period and the rollback are your protection there.
+
 ## Footprint
 
 - About **146 MB** on the flash drive (the cached, checksum-verified Alloy package) and about **460 MB of RAM** for the
@@ -82,7 +101,7 @@ Remove it from **Plugins**. Settings, custom fragments and the cached package ar
 
 ```
 tools/fetch-alloy.sh                      # downloads the pinned Alloy, verifies SHA256, prints binary and zip paths
-ALLOY_TEST_BIN=... ALLOY_TEST_ZIP=... bash tests/run-tests.sh      # 139 off-box checks against the real binary
+ALLOY_TEST_BIN=... ALLOY_TEST_ZIP=... bash tests/run-tests.sh      # 175 off-box checks against the real binary
 python3 build.py --version YYYY.MM.DD     # regenerates grafana-alloy.plg from src/
 ```
 

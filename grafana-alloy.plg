@@ -10,6 +10,7 @@
 - Secrets kept on flash apart from the settings file and copied into RAM (mode 600) at each start; Alloy reads only the RAM copy
 - Alloy working data in RAM by default; nothing depends on /mnt/user or an appdata share
 - Pinned Alloy with SHA256 verification; package cached on flash so boot never needs the network
+- Optional automatic Alloy updates: stable same-major releases only, waiting period, SHA256 + config validation + health check with automatic rollback, notifications
 - Starts after Docker is up, stops before the array unmounts; Alloy UI on loopback by default
 </CHANGES>
 
@@ -49,6 +50,7 @@ function a_sel($k, $opts) { global $cfg; $c = $cfg[$k] ?? ''; $h = ''; foreach (
   <tr><td>Alloy version:</td><td id="a-ver">-</td></tr>
   <tr><td>Uptime:</td><td id="a-up">-</td></tr>
   <tr><td>Array:</td><td id="a-array">-</td></tr>
+  <tr><td>Updates:</td><td id="a-upd">-</td></tr>
 </table>
 <p class="alloy-btns">
   <input type="button" value="Start"    onclick="alloyAct('start')">
@@ -58,6 +60,8 @@ function a_sel($k, $opts) { global $cfg; $c = $cfg[$k] ?? ''; $h = ''; foreach (
   <input type="button" value="Validate" onclick="alloyView('validate')">
   <input type="button" value="Test endpoints" onclick="alloyView('test')">
   <input type="button" value="Show generated config" onclick="alloyView('config')">
+  <input type="button" value="Check for Alloy update" onclick="alloyView('update_check')">
+  <input type="button" value="Update Alloy now" onclick="alloyUpdateNow()">
   <input type="button" value="Open Alloy UI" onclick="alloyUI()">
 </p>
 <pre id="alloy-out"></pre>
@@ -245,6 +249,17 @@ function a_sel($k, $opts) { global $cfg; $c = $cfg[$k] ?? ''; $h = ''; foreach (
 </dl>
 <blockquote class="inline_help"><p>Works with VictoriaMetrics or Prometheus. Container metrics add many series; off by default. If the remote-write URL is set, custom fragments can also forward to <code>prometheus.remote_write.default.receiver</code>.</p></blockquote>
 
+<div class="title"><span class="left"><i class="fa fa-refresh title"></i>Alloy updates</span></div>
+<dl>
+  <dt>Automatically update Alloy:</dt>
+  <dd><select name="AUTO_UPDATE"><?=a_yn('AUTO_UPDATE')?></select></dd>
+</dl>
+<dl>
+  <dt>Wait after a release (days):</dt>
+  <dd><input type="number" min="0" max="999" name="AUTO_UPDATE_DELAY_DAYS" value="<?=a_val('AUTO_UPDATE_DELAY_DAYS')?>"></dd>
+</dl>
+<blockquote class="inline_help"><p>Once a day Alloy is checked against the latest stable GitHub release. It is only installed when the release is at least this many days old, is within the same major version, matches its published SHA256, and its new binary accepts your current configuration. After the switch Alloy must report ready, otherwise the previous version is restored automatically. A notification is sent either way. A new major version is never installed automatically. "Update Alloy now" ignores the waiting period but keeps every other check.</p></blockquote>
+
 <div class="title"><span class="left"><i class="fa fa-wrench title"></i>Advanced</span></div>
 
 <dl>
@@ -334,11 +349,23 @@ function alloyStatus() {
     $('#a-array').text(s.array ? 'started' : 'not started');
   }).fail(function () { $('#a-state').text('status request failed'); });
 }
+function alloyUpdStatus() {
+  $.getJSON(ALLOY_EXEC, {action: 'update_status'}, function (r) {
+    var u = r.update || {};
+    var t = u.updating ? 'updating now...' : (u.result || 'no check yet');
+    if (u.last_check && !u.updating) t += ' (' + new Date(u.last_check * 1000).toLocaleString() + ')';
+    $('#a-upd').text(t);
+  });
+}
+function alloyUpdateNow() {
+  if (!confirm('Update Alloy to the latest stable release now? Alloy restarts and is rolled back automatically if it does not become healthy.')) return;
+  alloyAct('update_now');
+}
 function alloyAct(a) {
   $('#alloy-out').text('Working...');
   $.post(ALLOY_EXEC, {action: a, csrf_token: csrf_token}, function (r) {
     $('#alloy-out').text(r.output || (r.ok ? 'OK' : 'failed'));
-    alloyStatus(); alloyLog();
+    alloyStatus(); alloyUpdStatus(); alloyLog();
   }, 'json').fail(function () { $('#alloy-out').text('Request failed.'); });
 }
 function alloyView(a) {
@@ -458,7 +485,7 @@ function fragAct(action, name) {
   }, 'json');
 }
 
-$(function () { alloyStatus(); alloyLog(); secLoad(); srcLoad(); fragLoad(); setInterval(alloyStatus, 5000); });
+$(function () { alloyStatus(); alloyUpdStatus(); alloyLog(); secLoad(); srcLoad(); fragLoad(); setInterval(alloyStatus, 5000); setInterval(alloyUpdStatus, 15000); });
 </script>]]></INLINE>
 </FILE>
 <FILE Name="/usr/local/emhttp/plugins/grafana-alloy/README.md" Mode="0644">
@@ -509,7 +536,9 @@ SYSTEM_METRICS_JOB="node"
 SCRAPE_INTERVAL="30s"
 HTTP_LISTEN="127.0.0.1:12345"
 LOG_LEVEL="info"
-DATA_DIR="/var/lib/grafana-alloy/data"]]></INLINE>
+DATA_DIR="/var/lib/grafana-alloy/data"
+AUTO_UPDATE="no"
+AUTO_UPDATE_DELAY_DAYS="7"]]></INLINE>
 </FILE>
 <FILE Name="/usr/local/emhttp/plugins/grafana-alloy/event/docker_started" Mode="0755">
 <INLINE><![CDATA[#!/bin/bash
@@ -560,8 +589,9 @@ $in     = $method === 'POST' ? $_POST : $_GET;
 $action = $in['action'] ?? '';
 
 $read  = ['status' => 'status --json', 'validate' => 'validate', 'config' => 'config', 'test' => 'test',
-          'frag_list' => 'frag-list', 'sources_get' => 'sources-get', 'secret_status' => 'secret-status'];
-$write = ['start' => 'start', 'stop' => 'stop', 'restart' => 'restart', 'reload' => 'reload'];
+          'frag_list' => 'frag-list', 'sources_get' => 'sources-get', 'secret_status' => 'secret-status',
+          'update_status' => 'update-status', 'update_check' => 'update-check'];
+$write = ['start' => 'start', 'stop' => 'stop', 'restart' => 'restart', 'reload' => 'reload', 'update_now' => 'update-now'];
 
 function alloy_run(string $sub, ?string $stdin = null): array {
   $cmd = escapeshellcmd(ALLOY_RC) . ' ' . $sub . ' 2>&1';
@@ -593,6 +623,9 @@ if ($action === 'log' && $method === 'GET') {
   if ($action === 'status') {
     $st = json_decode($r['output'], true);
     echo json_encode(['ok' => is_array($st), 'status' => $st, 'output' => is_array($st) ? '' : $r['output']]);
+  } elseif ($action === 'update_status') {
+    $st = json_decode($r['output'], true);
+    echo json_encode(['ok' => is_array($st), 'update' => $st]);
   } elseif ($action === 'secret_status') {
     $st = json_decode($r['output'], true);
     echo json_encode(['ok' => is_array($st), 'secrets' => $st]);
@@ -656,6 +689,8 @@ if ! validate_cfg $strict; then
   printf '  - %s\n' "${ERRORS[@]}"
   exit 1
 fi
+
+manage_cron
 
 if [ "$(cfg SERVICE)" = yes ]; then
   "$RC" restart
@@ -754,6 +789,8 @@ validate_cfg() {
   chk HTTP_LISTEN      '^[0-9.]+:[0-9]{1,5}$' "ip:port, e.g. 0.0.0.0:12345"
   chk LOG_LEVEL        '^(debug|info|warn|error)$' "debug, info, warn or error"
   chk DATA_DIR         '^/[A-Za-z0-9_./-]+$' "absolute path, letters digits . _ - /"
+  chk AUTO_UPDATE      '^(yes|no)$' "must be yes or no"
+  chk AUTO_UPDATE_DELAY_DAYS '^[0-9]{1,3}$' "whole days, 0-999"
   chk LOKI_AUTH        '^(none|basic|bearer)$' "must be none, basic or bearer"
   chk LOKI_USER        '^[A-Za-z0-9_.@:-]{0,128}$' "letters, digits and _ . @ : - only"
   chk LOKI_TENANT      '^[A-Za-z0-9_.-]{0,150}$' "letters, digits and _ . - only"
@@ -798,9 +835,24 @@ array_started() {
 
 docker_enabled() { grep -q '^DOCKER_ENABLED="yes"' "$DOCKER_CFG" 2>/dev/null; }
 
-pinned_version() { sed -n 's/^ALLOY_VERSION=//p' "$VERSION_ENV" 2>/dev/null | head -1; }
-pinned_sha256()  { sed -n 's/^ALLOY_SHA256=//p'  "$VERSION_ENV" 2>/dev/null | head -1; }
-pinned_urlbase() { sed -n 's/^ALLOY_URL_BASE=//p' "$VERSION_ENV" 2>/dev/null | head -1; }
+# The plugin ships a pinned version (version.env). Auto-update records a newer one in
+# version.override.env on flash; whichever is higher wins, so a later plugin release that
+# raises the pin is never held back by an old override.
+OVERRIDE_ENV="${ALLOY_VERSION_OVERRIDE:-$BOOT/version.override.env}"
+env_val() { sed -n "s/^$2=//p" "$1" 2>/dev/null | head -1; }
+effective_env() {
+  local ov pv
+  if [ -r "$OVERRIDE_ENV" ]; then
+    ov=$(env_val "$OVERRIDE_ENV" ALLOY_VERSION); pv=$(env_val "$VERSION_ENV" ALLOY_VERSION)
+    if [ -n "$ov" ] && [ "$(printf '%s\n%s\n' "$ov" "$pv" | sort -V | tail -1)" = "$ov" ] && [ "$ov" != "$pv" ]; then
+      printf '%s' "$OVERRIDE_ENV"; return
+    fi
+  fi
+  printf '%s' "$VERSION_ENV"
+}
+pinned_version() { env_val "$(effective_env)" ALLOY_VERSION; }
+pinned_sha256()  { env_val "$(effective_env)" ALLOY_SHA256; }
+pinned_urlbase() { env_val "$(effective_env)" ALLOY_URL_BASE; }
 
 installed_version() {
   [ -x "$BIN" ] || return 1
@@ -808,6 +860,8 @@ installed_version() {
 }
 
 http_port() { local l; l=$(cfg HTTP_LISTEN); printf '%s' "${l##*:}"; }
+# Base URL of Alloy's local HTTP server (0.0.0.0 means "reach it on loopback").
+api_base() { local l h; l=$(cfg HTTP_LISTEN); h=${l%:*}; [ "$h" = 0.0.0.0 ] && h=127.0.0.1; printf 'http://%s:%s' "$h" "${l##*:}"; }
 
 # --- process state -----------------------------------------------------------
 pid_of() {
@@ -864,6 +918,23 @@ validate_source_row() {
   [[ $drop =~ ^[0-9]{1,4}$ ]]                        || { echo "$name: drop-older hours must be 0-9999"; bad=1; }
   [[ $enabled =~ ^(yes|no)$ ]]                       || { echo "$name: enabled must be yes or no"; bad=1; }
   return $bad
+}
+
+# --- scheduled auto-update ----------------------------------------------------
+# Unraid merges /boot/config/plugins/*/*.cron into root's crontab via update_cron.
+# Minute and hour (03:00-05:59) come from the hostname so many servers do not hit GitHub together.
+manage_cron() {
+  local f="$BOOT/autoupdate.cron" want="" ck
+  if [ "$(cfg AUTO_UPDATE)" = yes ]; then
+    ck=$(hostname 2>/dev/null | cksum | cut -d' ' -f1)
+    want=$(printf '# Grafana Alloy: daily check for a new stable release\n%s %s * * * %s/scripts/update-alloy.sh --apply >/dev/null 2>&1\n' \
+      "$((ck % 60))" "$((3 + ck % 3))" "$EMHTTP")
+    if [ "$(cat "$f" 2>/dev/null)" != "${want%$'\n'}" ]; then mkdir -p "$BOOT"; printf '%s\n' "$want" | sed '/^$/d' > "$f"; fi
+  else
+    [ -e "$f" ] && rm -f "$f"
+  fi
+  if command -v update_cron >/dev/null 2>&1; then update_cron >/dev/null 2>&1; fi
+  return 0
 }]]></INLINE>
 </FILE>
 <FILE Name="/usr/local/emhttp/plugins/grafana-alloy/scripts/genconfig.sh" Mode="0755">
@@ -1475,7 +1546,7 @@ wait_ready() {
   local port=$1 i
   for i in $(seq 1 30); do
     is_running || return 2
-    curl -fsS -m 2 "http://127.0.0.1:$port/-/ready" >/dev/null 2>&1 && return 0
+    curl -fsS -m 2 "$(api_base)/-/ready" >/dev/null 2>&1 && return 0
     sleep 0.5
   done
   return 1
@@ -1515,7 +1586,7 @@ cmd_start() {
       --storage.path="$data" \
       --server.http.listen-addr="$(cfg HTTP_LISTEN)" \
       --disable-reporting \
-      >>"$LOGFILE" 2>&1 9>&- </dev/null &
+      >>"$LOGFILE" 2>&1 9>&- 8>&- </dev/null &
     echo $! > "$PIDFILE"
   )
   local rc
@@ -1554,7 +1625,7 @@ cmd_reload() {
   local out
   out=$(genconfig "$CONF_DIR" 2>&1) || { echo "$out"; return 1; }
   out=$("$BIN" validate "$CONF_DIR" 2>&1) || { echo "$out"; return 1; }
-  curl -fsS -m 10 -X POST "http://127.0.0.1:$(http_port)/-/reload" && say "Alloy config reloaded."
+  curl -fsS -m 10 -X POST "$(api_base)/-/reload" && say "Alloy config reloaded."
 }
 
 cmd_validate() {
@@ -1611,6 +1682,22 @@ cmd_status() {
   fi
 }
 
+cmd_update_now() {
+  if ! flock -n 8 8>"$LOCKFILE.update"; then echo "An update is already running."; return 0; fi
+  setsid "$EMHTTP/scripts/update-alloy.sh" --now >>"$LOGFILE" 2>&1 9>&- 8>&- </dev/null &
+  echo "Update started. Progress and the result appear in the status line below."
+}
+
+cmd_update_status() {
+  local running=false res="" last=0 line
+  flock -n 8 8>"$LOCKFILE.update" || running=true
+  if [ -r "$RUNDIR/update.state" ]; then
+    line=$(sed -n 's/^LAST_RESULT="\(.*\)"$/\1/p' "$RUNDIR/update.state" | head -1); res=${line//[\"\\]/}
+    last=$(sed -n 's/^LAST_CHECK="\([0-9]*\)"$/\1/p' "$RUNDIR/update.state" | head -1)
+  fi
+  printf '{"updating":%s,"last_check":%s,"result":"%s"}\n' "$running" "${last:-0}" "$res"
+}
+
 case "$1" in
   start)    shift; cmd_start "$@" ;;
   stop)     cmd_stop ;;
@@ -1620,6 +1707,9 @@ case "$1" in
   validate) cmd_validate ;;
   config)   cmd_config ;;
   test)     cmd_test ;;
+  update-check)  "$EMHTTP/scripts/update-alloy.sh" --check ;;
+  update-now)    cmd_update_now ;;
+  update-status) cmd_update_status ;;
   frag-list)    cmd_frag_list ;;
   frag-get)     cmd_frag_get "$2" ;;
   frag-save)    cmd_frag_save "$2" ;;
@@ -1632,6 +1722,153 @@ case "$1" in
   secret-status) cmd_secret_status ;;
   *) echo "Usage: $0 {start [--wait-docker]|stop|restart|reload|status [--json]|validate|config|test|frag-*|sources-*|secret-*}"; exit 1 ;;
 esac]]></INLINE>
+</FILE>
+<FILE Name="/usr/local/emhttp/plugins/grafana-alloy/scripts/update-alloy.sh" Mode="0755">
+<INLINE><![CDATA[#!/bin/bash
+# Update the Alloy binary safely.
+#   update-alloy.sh --check   report whether a newer release is available (changes nothing)
+#   update-alloy.sh --apply   what cron runs: only if "Auto-update" is on, the service is enabled,
+#                             and the release is at least AUTO_UPDATE_DELAY_DAYS old
+#   update-alloy.sh --now     update immediately (GUI button); ignores the auto-update setting and delay
+#
+# Safety rules, in order:
+#   1. only the latest STABLE GitHub release (never a pre-release), and only within the same major version
+#   2. the zip must match the SHA256 published in that release's SHA256SUMS
+#   3. the new binary must report the expected version AND validate the CURRENT generated config
+#   4. after the switch Alloy must answer /-/ready within the health timeout, otherwise the previous
+#      binary is restored and restarted
+# Every outcome is logged and (when Unraid's notify script exists) sent as a notification.
+. "${ALLOY_EMHTTP:-/usr/local/emhttp/plugins/grafana-alloy}/scripts/common.sh"
+
+API="${ALLOY_UPDATE_API:-https://api.github.com/repos/grafana/alloy/releases/latest}"
+DL="${ALLOY_UPDATE_DL:-https://github.com/grafana/alloy/releases/download}"
+STATE="$RUNDIR/update.state"
+RC="$EMHTTP/scripts/rc.grafana-alloy"
+HEALTH_TIMEOUT="${ALLOY_UPDATE_HEALTH_TIMEOUT:-60}"
+NOTIFY="${ALLOY_NOTIFY:-/usr/local/emhttp/webGui/scripts/notify}"
+mode=${1:---check}
+
+notify() { # importance subject message
+  [ -x "$NOTIFY" ] && "$NOTIFY" -e "Grafana Alloy" -s "$2" -d "$3" -i "$1" >/dev/null 2>&1
+  return 0
+}
+record() { # message
+  mkdir -p "$RUNDIR"
+  printf 'LAST_CHECK="%s"\nLAST_RESULT="%s"\n' "$(date +%s)" "${1//\"/}" > "$STATE"
+  say "$1"
+}
+fail() { record "$1"; notify warning "Alloy update not applied" "$1"; exit 1; }
+
+case $mode in --check|--apply|--now) ;; *) echo "Usage: $0 --check|--apply|--now"; exit 2;; esac
+cfg_load
+mkdir -p "$RUNDIR"
+
+if [ "$mode" = --apply ]; then
+  [ "$(cfg AUTO_UPDATE)" = yes ] || exit 0
+  if [ "$(cfg SERVICE)" != yes ]; then record "Auto-update skipped: Alloy is disabled."; exit 0; fi
+fi
+
+exec 8>"$LOCKFILE.update"
+flock -n 8 || { echo "Another update is already running."; exit 1; }
+
+# ---- 1. what is the latest stable release? --------------------------------------------
+json=$(curl -fsS -m 30 -H 'Accept: application/vnd.github+json' "$API") \
+  || { [ "$mode" = --check ] && { echo "Could not reach the release API."; exit 1; }; fail "Could not reach the release API."; }
+tag=$(printf '%s' "$json" | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -1)
+pub=$(printf '%s' "$json" | sed -n 's/.*"published_at": *"\([^"]*\)".*/\1/p' | head -1)
+if printf '%s' "$json" | grep -Eq '"(prerelease|draft)": *true'; then
+  record "Latest release is a pre-release or draft; ignoring."; exit 0
+fi
+if ! [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  record "Latest release tag '${tag:-none}' is not a plain stable version; ignoring."; exit 0
+fi
+latest=${tag#v}
+cur=$(pinned_version)
+[ -n "$cur" ] || { record "No pinned version found."; exit 1; }
+
+if [ "${latest%%.*}" != "${cur%%.*}" ]; then
+  record "Alloy v$latest is a new major version (current v$cur): not updated automatically; read the release notes first."
+  exit 0
+fi
+if [ "$latest" = "$cur" ] || [ "$(printf '%s\n%s\n' "$cur" "$latest" | sort -V | tail -1)" != "$latest" ]; then
+  record "Alloy v$cur is up to date (latest release v$latest)."; exit 0
+fi
+
+pubep=$(date -d "$pub" +%s 2>/dev/null || echo 0)
+days=$(( ( $(date +%s) - pubep ) / 86400 ))
+delay=$(cfg AUTO_UPDATE_DELAY_DAYS)
+if [ "$mode" = --check ]; then
+  msg="Update available: v$latest (current v$cur), released $days day(s) ago."
+  [ "$days" -lt "$delay" ] && msg+=" Auto-update will wait until it is $delay day(s) old."
+  record "$msg"; echo "$msg"; exit 0
+fi
+if [ "$mode" = --apply ] && [ "$days" -lt "$delay" ]; then
+  record "Alloy v$latest is only $days day(s) old; waiting until $delay."; exit 0
+fi
+
+# ---- 2. download and verify -----------------------------------------------------------
+work=$(mktemp -d "$RUNDIR/update.XXXXXX") || fail "Cannot create a work directory."
+trap 'rm -rf "$work"' EXIT
+say "Updating Alloy v$cur -> v$latest ..."
+curl -fL --connect-timeout 15 --retry 3 --retry-delay 5 -o "$work/SHA256SUMS" "$DL/$tag/SHA256SUMS" \
+  || fail "Could not download SHA256SUMS for v$latest."
+expected=$(awk '$2=="alloy-linux-amd64.zip" || $2=="*alloy-linux-amd64.zip" {print $1}' "$work/SHA256SUMS" | head -1)
+[[ $expected =~ ^[0-9a-f]{64}$ ]] || fail "SHA256SUMS for v$latest has no valid entry for alloy-linux-amd64.zip."
+curl -fL --connect-timeout 15 --retry 3 --retry-delay 5 -o "$work/alloy.zip" "$DL/$tag/alloy-linux-amd64.zip" \
+  || fail "Could not download Alloy v$latest."
+actual=$(sha256sum "$work/alloy.zip" | awk '{print $1}')
+[ "$actual" = "$expected" ] || fail "SHA256 mismatch for Alloy v$latest; refusing to install."
+
+unzip -p "$work/alloy.zip" alloy-linux-amd64 > "$work/alloy" 2>/dev/null || fail "Could not unpack Alloy v$latest."
+chmod 755 "$work/alloy"
+got=$("$work/alloy" --version 2>/dev/null | head -1 | sed -n 's/.*version v\([0-9][0-9.]*\).*/\1/p')
+[ "$got" = "$latest" ] || fail "Downloaded binary reports v${got:-?}, expected v$latest."
+
+# ---- 3. does the new binary accept the config this server actually uses? ---------------
+if out=$(ALLOY_BIN="$work/alloy" "$RC" validate 2>&1); then :; else
+  fail "Alloy v$latest rejects the current configuration, so it was not installed: $(printf '%s' "$out" | head -2 | tr '\n' ' ' | cut -c1-200)"
+fi
+
+# ---- 4. switch, health-check, roll back on failure -------------------------------------
+prev="$RUNDIR/alloy.prev"
+had_prev=""
+if [ -x "$BIN" ]; then cp -p "$BIN" "$prev" && had_prev=1; fi
+mkdir -p "$PKG_DIR" "$(dirname "$BIN")"
+cp "$work/alloy.zip" "$PKG_DIR/alloy-$latest-linux-amd64.zip.part" && mv -f "$PKG_DIR/alloy-$latest-linux-amd64.zip.part" "$PKG_DIR/alloy-$latest-linux-amd64.zip" \
+  || fail "Could not cache the new package on flash."
+cp "$work/alloy" "$BIN.new" && mv -f "$BIN.new" "$BIN"
+had_override=""
+if [ -f "$OVERRIDE_ENV" ]; then cp -p "$OVERRIDE_ENV" "$work/override.prev" && had_override=1; fi
+printf 'ALLOY_VERSION=%s\nALLOY_SHA256=%s\nALLOY_URL_BASE=%s\n' "$latest" "$expected" "$DL/$tag" > "$OVERRIDE_ENV.new" \
+  && mv -f "$OVERRIDE_ENV.new" "$OVERRIDE_ENV"
+
+if is_running; then
+  "$RC" restart >/dev/null 2>&1 8>&-
+  healthy=""
+  for _ in $(seq 1 "$HEALTH_TIMEOUT"); do
+    if is_running && curl -fsS -m 2 "$(api_base)/-/ready" >/dev/null 2>&1; then healthy=1; break; fi
+    sleep 1
+  done
+  if [ -z "$healthy" ]; then
+    # roll back
+    if [ -n "$had_prev" ]; then mv -f "$prev" "$BIN"; fi
+    if [ -n "$had_override" ]; then cp -p "$work/override.prev" "$OVERRIDE_ENV"; else rm -f "$OVERRIDE_ENV"; fi
+    rm -f "$PKG_DIR/alloy-$latest-linux-amd64.zip"
+    "$RC" stop >/dev/null 2>&1 8>&-; "$RC" start >/dev/null 2>&1 8>&-
+    record "Alloy v$latest was not healthy after the update; rolled back to v$cur."
+    notify alert "Alloy update rolled back" "v$latest did not become ready; restored v$cur."
+    exit 1
+  fi
+fi
+
+# keep only the current package on flash
+for old in "$PKG_DIR"/alloy-*-linux-amd64.zip; do
+  [ "$old" = "$PKG_DIR/alloy-$latest-linux-amd64.zip" ] || rm -f "$old"
+done
+rm -f "$prev"
+record "Updated Alloy v$cur -> v$latest."
+notify normal "Alloy updated" "Grafana Alloy was updated from v$cur to v$latest."
+exit 0]]></INLINE>
 </FILE>
 <FILE Name="/etc/logrotate.d/grafana-alloy" Mode="0644">
 <INLINE><![CDATA[/var/log/grafana-alloy.log {
@@ -1660,6 +1897,7 @@ echo "==> Installing Grafana Alloy binary (pinned v$(pinned_version))"
 "$E/scripts/install-binary.sh" || echo "WARNING: binary not installed yet; it is fetched when Alloy first starts."
 after=$(installed_version)
 cfg_load
+manage_cron
 if [ "$(cfg SERVICE)" = yes ] && array_started; then
   if is_running; then
     [ "$before" != "$after" ] && /etc/rc.d/rc.grafana-alloy restart
@@ -1672,7 +1910,8 @@ echo "==> Grafana Alloy (community) installed. Configure it under Settings > Uti
 <FILE Name="/tmp/grafana-alloy-remove.sh" Run="/bin/bash" Method="remove">
 <INLINE><![CDATA[#!/bin/bash
 [ -x /etc/rc.d/rc.grafana-alloy ] && /etc/rc.d/rc.grafana-alloy stop
-rm -f /etc/rc.d/rc.grafana-alloy /usr/local/sbin/rc.grafana-alloy /usr/local/bin/alloy /etc/logrotate.d/grafana-alloy
+rm -f /etc/rc.d/rc.grafana-alloy /usr/local/sbin/rc.grafana-alloy /usr/local/bin/alloy /etc/logrotate.d/grafana-alloy /boot/config/plugins/grafana-alloy/autoupdate.cron
+command -v update_cron >/dev/null 2>&1 && update_cron >/dev/null 2>&1
 rm -rf /usr/local/emhttp/plugins/grafana-alloy /var/lib/grafana-alloy
 echo "Grafana Alloy plugin removed. Settings, custom fragments and the cached package are kept in /boot/config/plugins/grafana-alloy/"]]></INLINE>
 </FILE>

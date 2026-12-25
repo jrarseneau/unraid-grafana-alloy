@@ -28,6 +28,7 @@ function a_sel($k, $opts) { global $cfg; $c = $cfg[$k] ?? ''; $h = ''; foreach (
   <tr><td>Alloy version:</td><td id="a-ver">-</td></tr>
   <tr><td>Uptime:</td><td id="a-up">-</td></tr>
   <tr><td>Array:</td><td id="a-array">-</td></tr>
+  <tr><td>Updates:</td><td id="a-upd">-</td></tr>
 </table>
 <p class="alloy-btns">
   <input type="button" value="Start"    onclick="alloyAct('start')">
@@ -37,6 +38,8 @@ function a_sel($k, $opts) { global $cfg; $c = $cfg[$k] ?? ''; $h = ''; foreach (
   <input type="button" value="Validate" onclick="alloyView('validate')">
   <input type="button" value="Test endpoints" onclick="alloyView('test')">
   <input type="button" value="Show generated config" onclick="alloyView('config')">
+  <input type="button" value="Check for Alloy update" onclick="alloyView('update_check')">
+  <input type="button" value="Update Alloy now" onclick="alloyUpdateNow()">
   <input type="button" value="Open Alloy UI" onclick="alloyUI()">
 </p>
 <pre id="alloy-out"></pre>
@@ -224,6 +227,17 @@ function a_sel($k, $opts) { global $cfg; $c = $cfg[$k] ?? ''; $h = ''; foreach (
 </dl>
 <blockquote class="inline_help"><p>Works with VictoriaMetrics or Prometheus. Container metrics add many series; off by default. If the remote-write URL is set, custom fragments can also forward to <code>prometheus.remote_write.default.receiver</code>.</p></blockquote>
 
+<div class="title"><span class="left"><i class="fa fa-refresh title"></i>Alloy updates</span></div>
+<dl>
+  <dt>Automatically update Alloy:</dt>
+  <dd><select name="AUTO_UPDATE"><?=a_yn('AUTO_UPDATE')?></select></dd>
+</dl>
+<dl>
+  <dt>Wait after a release (days):</dt>
+  <dd><input type="number" min="0" max="999" name="AUTO_UPDATE_DELAY_DAYS" value="<?=a_val('AUTO_UPDATE_DELAY_DAYS')?>"></dd>
+</dl>
+<blockquote class="inline_help"><p>Once a day Alloy is checked against the latest stable GitHub release. It is only installed when the release is at least this many days old, is within the same major version, matches its published SHA256, and its new binary accepts your current configuration. After the switch Alloy must report ready, otherwise the previous version is restored automatically. A notification is sent either way. A new major version is never installed automatically. "Update Alloy now" ignores the waiting period but keeps every other check.</p></blockquote>
+
 <div class="title"><span class="left"><i class="fa fa-wrench title"></i>Advanced</span></div>
 
 <dl>
@@ -313,11 +327,23 @@ function alloyStatus() {
     $('#a-array').text(s.array ? 'started' : 'not started');
   }).fail(function () { $('#a-state').text('status request failed'); });
 }
+function alloyUpdStatus() {
+  $.getJSON(ALLOY_EXEC, {action: 'update_status'}, function (r) {
+    var u = r.update || {};
+    var t = u.updating ? 'updating now...' : (u.result || 'no check yet');
+    if (u.last_check && !u.updating) t += ' (' + new Date(u.last_check * 1000).toLocaleString() + ')';
+    $('#a-upd').text(t);
+  });
+}
+function alloyUpdateNow() {
+  if (!confirm('Update Alloy to the latest stable release now? Alloy restarts and is rolled back automatically if it does not become healthy.')) return;
+  alloyAct('update_now');
+}
 function alloyAct(a) {
   $('#alloy-out').text('Working...');
   $.post(ALLOY_EXEC, {action: a, csrf_token: csrf_token}, function (r) {
     $('#alloy-out').text(r.output || (r.ok ? 'OK' : 'failed'));
-    alloyStatus(); alloyLog();
+    alloyStatus(); alloyUpdStatus(); alloyLog();
   }, 'json').fail(function () { $('#alloy-out').text('Request failed.'); });
 }
 function alloyView(a) {
@@ -437,5 +463,5 @@ function fragAct(action, name) {
   }, 'json');
 }
 
-$(function () { alloyStatus(); alloyLog(); secLoad(); srcLoad(); fragLoad(); setInterval(alloyStatus, 5000); });
+$(function () { alloyStatus(); alloyUpdStatus(); alloyLog(); secLoad(); srcLoad(); fragLoad(); setInterval(alloyStatus, 5000); setInterval(alloyUpdStatus, 15000); });
 </script>

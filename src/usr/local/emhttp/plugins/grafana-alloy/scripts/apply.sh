@@ -12,6 +12,8 @@ if ! validate_cfg $strict; then
   exit 1
 fi
 
+manage_cron
+
 if [ "$(cfg SERVICE)" = yes ]; then
   "$RC" restart
 else

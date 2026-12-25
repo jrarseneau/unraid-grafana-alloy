@@ -317,6 +317,93 @@ grep -aq 'authhost' "$A" && ok "host label set" || bad "host label missing"
 "$RC" stop >/dev/null 2>&1
 rm -f "$SB/boot/sources.conf"
 
+echo "== 7. Alloy auto-update (fake GitHub releases)"
+GH="$SB/gh"; mkdir -p "$GH/api" "$GH/dl"
+python3 -I -m http.server 3198 --bind 127.0.0.1 --directory "$GH" >/dev/null 2>&1 &
+GHPID=$!; sleep 1
+export ALLOY_UPDATE_API=http://127.0.0.1:3198/api/latest.json ALLOY_UPDATE_DL=http://127.0.0.1:3198/dl ALLOY_UPDATE_HEALTH_TIMEOUT=8 ALLOY_NOTIFY="$SB/notify.sh"
+printf '#!/bin/bash\necho "$@" >> "%s/notify.log"\n' "$SB" > "$SB/notify.sh"; chmod +x "$SB/notify.sh"
+REALBIN="$ALLOY_TEST_BIN"
+mkrel() { python3 -I "$HERE/tests/mkrelease.py" "$GH" "$@" "$REALBIN" >/dev/null; }   # tag kind days  (+flags after)
+mkrel_() { local tag=$1 kind=$2 days=$3; shift 3; python3 -I "$HERE/tests/mkrelease.py" "$GH" "$tag" "$kind" "$days" "$REALBIN" "$@" >/dev/null; }
+export ALLOY_BIN="$SB/ubin/alloy"; mkdir -p "$SB/ubin"
+rm -f "$SB/boot/version.override.env" "$SB/boot/packages/"*.zip
+UPD="$SRC/scripts/update-alloy.sh"
+upd_says() { local out; out=$("$UPD" --apply 2>&1); printf '%s' "$out" | grep -q "$1"; }   # runs the updater AND checks what it said
+setcfg "${BASE[@]}" DOCKER_LOGS=no SYSTEM_LOGS=no
+"$SRC/scripts/install-binary.sh" >/dev/null 2>&1
+ver_now() { "$ALLOY_BIN" --version 2>/dev/null | head -1 | sed -n 's/.*version v\([0-9][0-9.]*\).*/\1/p'; }
+ready() { curl -fsS -m 2 http://127.0.0.1:12399/-/ready >/dev/null 2>&1; }
+check "baseline: pinned binary installed"             test "$(ver_now)" = "$BINVER"
+check "baseline: alloy started"                       "$RC" start
+check "baseline: alloy ready"                         ready
+P0=$(cat "$SB/alloy.pid")
+
+mkrel_ v1.99.0 ok 10
+setcfg "${BASE[@]}" DOCKER_LOGS=no SYSTEM_LOGS=no AUTO_UPDATE=no
+out=$("$UPD" --apply 2>&1); [ -z "$out" ] && [ "$(ver_now)" = "$BINVER" ] && ok "--apply does nothing while auto-update is off" || bad "updated/acted although AUTO_UPDATE=no: $out"
+"$UPD" --check 2>&1 | grep -q 'Update available: v1.99.0' && ok "--check reports the newer release" || bad "--check did not report the release"
+[ "$(ver_now)" = "$BINVER" ] && ok "--check changes nothing" || bad "--check modified the binary"
+setcfg "${BASE[@]}" DOCKER_LOGS=no SYSTEM_LOGS=no AUTO_UPDATE=yes AUTO_UPDATE_DELAY_DAYS=30
+"$UPD" --apply 2>&1 | grep -q 'waiting' && [ "$(ver_now)" = "$BINVER" ] && ok "release younger than the waiting period is held back" || bad "waiting period not honoured"
+
+setcfg "${BASE[@]}" DOCKER_LOGS=no SYSTEM_LOGS=no AUTO_UPDATE=yes AUTO_UPDATE_DELAY_DAYS=7
+check "auto-update applies a verified, validated, healthy release" "$UPD" --apply
+[ "$(ver_now)" = "1.99.0" ] && ok "binary is now v1.99.0" || bad "binary version after update: $(ver_now)"
+! ls -l /proc/$(cat "$SB/alloy.pid")/fd 2>/dev/null | grep -q 'alloy.lock' && ok "update lock is not leaked into the Alloy process" || bad "Alloy inherited the update lock"
+ready && ok "alloy is ready on the new binary" || bad "alloy not ready after update"
+[ "$(cat "$SB/alloy.pid")" != "$P0" ] && ok "alloy was restarted onto the new binary" || bad "alloy was not restarted"
+grep -q '^ALLOY_VERSION=1.99.0' "$SB/boot/version.override.env" && ok "override written on flash so a reboot keeps the new version" || bad "override missing"
+[ "$(ls "$SB/boot/packages" | grep -c .)" = 1 ] && [ -f "$SB/boot/packages/alloy-1.99.0-linux-amd64.zip" ] && ok "only the current package is cached on flash" || bad "package cache wrong: $(ls "$SB/boot/packages" | tr '\n' ' ')"
+( . "$SRC/scripts/common.sh"; [ "$(pinned_version)" = "1.99.0" ] ) && ok "pinned_version follows the override" || bad "pinned_version ignores the override"
+grep -q 'Alloy updated' "$SB/notify.log" && ok "success notification sent" || bad "no success notification"
+sed -i 's/^ALLOY_VERSION=.*/ALLOY_VERSION=1.100.0/' "$SB/version.env"
+( . "$SRC/scripts/common.sh"; [ "$(pinned_version)" = "1.100.0" ] ) && ok "a newer plugin pin beats an older override" || bad "old override held back a newer plugin pin"
+sed -i "s/^ALLOY_VERSION=.*/ALLOY_VERSION=$BINVER/" "$SB/version.env"
+( . "$SRC/scripts/common.sh"; [ "$(pinned_version)" = "1.99.0" ] ) && ok "override wins again once the plugin pin is older" || bad "override ignored"
+
+mkrel_ v1.99.1 ok 10 --bad-sha
+upd_says 'SHA256 mismatch' && [ "$(ver_now)" = "1.99.0" ] && ok "wrong SHA256 refused, binary unchanged" || bad "bad checksum not refused (ver=$(ver_now))"
+mkrel_ v1.99.2 badvalidate 10
+upd_says 'rejects the current configuration' && [ "$(ver_now)" = "1.99.0" ] && ok "release that rejects the current config is not installed" || bad "validation gate failed (ver=$(ver_now))"
+mkrel_ v1.99.3 wrongver 10
+upd_says 'reports v9.9.9' && [ "$(ver_now)" = "1.99.0" ] && ok "binary reporting the wrong version refused" || bad "version check failed (ver=$(ver_now))"
+P1=$(cat "$SB/alloy.pid")
+mkrel_ v1.99.4 neverready 10
+out=$("$UPD" --apply 2>&1); rc_upd=$?
+[ "$rc_upd" != 0 ] && printf '%s' "$out" | grep -q 'rolled back' && [ "$(ver_now)" = "1.99.0" ] && ok "unhealthy release rolled back to the previous binary" || bad "rollback failed (rc=$rc_upd ver=$(ver_now) out=${out:0:120})"
+ready && ok "alloy is running and ready again after the rollback" || bad "alloy not ready after rollback"
+grep -q '^ALLOY_VERSION=1.99.0' "$SB/boot/version.override.env" && ok "previous override restored after rollback" || bad "override lost in rollback"
+[ ! -f "$SB/boot/packages/alloy-1.99.4-linux-amd64.zip" ] && [ -f "$SB/boot/packages/alloy-1.99.0-linux-amd64.zip" ] && ok "rollback keeps the good package, drops the bad one" || bad "package cache wrong after rollback"
+grep -q 'rolled back' "$SB/notify.log" && ok "rollback notification sent" || bad "no rollback notification"
+python3 -I "$HERE/tests/mkrelease.py" "$GH" v2.0.0 ok 10 "$REALBIN" >/dev/null
+upd_says 'major version' && [ "$(ver_now)" = "1.99.0" ] && ok "new major version is never installed automatically" || bad "major gate failed (ver=$(ver_now))"
+mkrel_ v1.99.0 ok 10
+upd_says 'up to date' && ok "same version reports up to date" || bad "up-to-date not reported"
+mkrel_ v1.99.9 ok 10 --prerelease
+upd_says 'pre-release' && [ "$(ver_now)" = "1.99.0" ] && ok "pre-releases ignored" || bad "pre-release gate failed (ver=$(ver_now))"
+
+# cron management
+CRONF="$SB/boot/autoupdate.cron"
+setcfg "${BASE[@]}" DOCKER_LOGS=no SYSTEM_LOGS=no AUTO_UPDATE=yes
+"$SRC/scripts/apply.sh" >/dev/null 2>&1
+grep -q 'update-alloy.sh --apply' "$CRONF" 2>/dev/null && grep -Eq '^[0-9]+ [345] \* \* \*' "$CRONF" && ok "Apply schedules the daily check (cron file written)" || bad "cron file missing/wrong"
+setcfg "${BASE[@]}" DOCKER_LOGS=no SYSTEM_LOGS=no AUTO_UPDATE=no
+"$SRC/scripts/apply.sh" >/dev/null 2>&1
+[ ! -e "$CRONF" ] && ok "turning auto-update off removes the schedule" || bad "cron file left behind"
+
+# GUI path: update-now runs in the background and reports through update-status
+mkrel_ v1.99.5 ok 0
+"$RC" start >/dev/null 2>&1
+setcfg "${BASE[@]}" DOCKER_LOGS=no SYSTEM_LOGS=no AUTO_UPDATE=no
+"$RC" update-now | grep -q 'Update started' && ok "update-now starts in the background" || bad "update-now did not start"
+for i in $(seq 1 60); do "$RC" update-status | grep -q '"updating":false' && break; sleep 1; done
+"$RC" update-status | grep -q 'Updated Alloy v1.99.0 -> v1.99.5' && [ "$(ver_now)" = "1.99.5" ] && ok "update-now ignores the auto-update setting and the waiting period; status reports the result" || bad "update-now result wrong: $("$RC" update-status)"
+"$RC" update-status | grep -Eq '^\{"updating":(true|false),"last_check":[0-9]+,"result":"[^"\\]*"\}$' && ok "update-status is valid JSON" || bad "update-status malformed"
+"$RC" stop >/dev/null 2>&1
+kill $GHPID 2>/dev/null
+export ALLOY_BIN="$ALLOY_TEST_BIN"; unset ALLOY_UPDATE_API ALLOY_UPDATE_DL ALLOY_UPDATE_HEALTH_TIMEOUT ALLOY_NOTIFY
+
 kill $MOCK 2>/dev/null
 "$RC" stop >/dev/null 2>&1
 

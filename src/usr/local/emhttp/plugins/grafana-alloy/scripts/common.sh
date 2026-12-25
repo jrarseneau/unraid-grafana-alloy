@@ -87,6 +87,8 @@ validate_cfg() {
   chk HTTP_LISTEN      '^[0-9.]+:[0-9]{1,5}$' "ip:port, e.g. 0.0.0.0:12345"
   chk LOG_LEVEL        '^(debug|info|warn|error)$' "debug, info, warn or error"
   chk DATA_DIR         '^/[A-Za-z0-9_./-]+$' "absolute path, letters digits . _ - /"
+  chk AUTO_UPDATE      '^(yes|no)$' "must be yes or no"
+  chk AUTO_UPDATE_DELAY_DAYS '^[0-9]{1,3}$' "whole days, 0-999"
   chk LOKI_AUTH        '^(none|basic|bearer)$' "must be none, basic or bearer"
   chk LOKI_USER        '^[A-Za-z0-9_.@:-]{0,128}$' "letters, digits and _ . @ : - only"
   chk LOKI_TENANT      '^[A-Za-z0-9_.-]{0,150}$' "letters, digits and _ . - only"
@@ -131,9 +133,24 @@ array_started() {
 
 docker_enabled() { grep -q '^DOCKER_ENABLED="yes"' "$DOCKER_CFG" 2>/dev/null; }
 
-pinned_version() { sed -n 's/^ALLOY_VERSION=//p' "$VERSION_ENV" 2>/dev/null | head -1; }
-pinned_sha256()  { sed -n 's/^ALLOY_SHA256=//p'  "$VERSION_ENV" 2>/dev/null | head -1; }
-pinned_urlbase() { sed -n 's/^ALLOY_URL_BASE=//p' "$VERSION_ENV" 2>/dev/null | head -1; }
+# The plugin ships a pinned version (version.env). Auto-update records a newer one in
+# version.override.env on flash; whichever is higher wins, so a later plugin release that
+# raises the pin is never held back by an old override.
+OVERRIDE_ENV="${ALLOY_VERSION_OVERRIDE:-$BOOT/version.override.env}"
+env_val() { sed -n "s/^$2=//p" "$1" 2>/dev/null | head -1; }
+effective_env() {
+  local ov pv
+  if [ -r "$OVERRIDE_ENV" ]; then
+    ov=$(env_val "$OVERRIDE_ENV" ALLOY_VERSION); pv=$(env_val "$VERSION_ENV" ALLOY_VERSION)
+    if [ -n "$ov" ] && [ "$(printf '%s\n%s\n' "$ov" "$pv" | sort -V | tail -1)" = "$ov" ] && [ "$ov" != "$pv" ]; then
+      printf '%s' "$OVERRIDE_ENV"; return
+    fi
+  fi
+  printf '%s' "$VERSION_ENV"
+}
+pinned_version() { env_val "$(effective_env)" ALLOY_VERSION; }
+pinned_sha256()  { env_val "$(effective_env)" ALLOY_SHA256; }
+pinned_urlbase() { env_val "$(effective_env)" ALLOY_URL_BASE; }
 
 installed_version() {
   [ -x "$BIN" ] || return 1
@@ -141,6 +158,8 @@ installed_version() {
 }
 
 http_port() { local l; l=$(cfg HTTP_LISTEN); printf '%s' "${l##*:}"; }
+# Base URL of Alloy's local HTTP server (0.0.0.0 means "reach it on loopback").
+api_base() { local l h; l=$(cfg HTTP_LISTEN); h=${l%:*}; [ "$h" = 0.0.0.0 ] && h=127.0.0.1; printf 'http://%s:%s' "$h" "${l##*:}"; }
 
 # --- process state -----------------------------------------------------------
 pid_of() {
@@ -197,4 +216,21 @@ validate_source_row() {
   [[ $drop =~ ^[0-9]{1,4}$ ]]                        || { echo "$name: drop-older hours must be 0-9999"; bad=1; }
   [[ $enabled =~ ^(yes|no)$ ]]                       || { echo "$name: enabled must be yes or no"; bad=1; }
   return $bad
+}
+
+# --- scheduled auto-update ----------------------------------------------------
+# Unraid merges /boot/config/plugins/*/*.cron into root's crontab via update_cron.
+# Minute and hour (03:00-05:59) come from the hostname so many servers do not hit GitHub together.
+manage_cron() {
+  local f="$BOOT/autoupdate.cron" want="" ck
+  if [ "$(cfg AUTO_UPDATE)" = yes ]; then
+    ck=$(hostname 2>/dev/null | cksum | cut -d' ' -f1)
+    want=$(printf '# Grafana Alloy: daily check for a new stable release\n%s %s * * * %s/scripts/update-alloy.sh --apply >/dev/null 2>&1\n' \
+      "$((ck % 60))" "$((3 + ck % 3))" "$EMHTTP")
+    if [ "$(cat "$f" 2>/dev/null)" != "${want%$'\n'}" ]; then mkdir -p "$BOOT"; printf '%s\n' "$want" | sed '/^$/d' > "$f"; fi
+  else
+    [ -e "$f" ] && rm -f "$f"
+  fi
+  if command -v update_cron >/dev/null 2>&1; then update_cron >/dev/null 2>&1; fi
+  return 0
 }

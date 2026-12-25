@@ -12,7 +12,7 @@ wait_ready() {
   local port=$1 i
   for i in $(seq 1 30); do
     is_running || return 2
-    curl -fsS -m 2 "http://127.0.0.1:$port/-/ready" >/dev/null 2>&1 && return 0
+    curl -fsS -m 2 "$(api_base)/-/ready" >/dev/null 2>&1 && return 0
     sleep 0.5
   done
   return 1
@@ -52,7 +52,7 @@ cmd_start() {
       --storage.path="$data" \
       --server.http.listen-addr="$(cfg HTTP_LISTEN)" \
       --disable-reporting \
-      >>"$LOGFILE" 2>&1 9>&- </dev/null &
+      >>"$LOGFILE" 2>&1 9>&- 8>&- </dev/null &
     echo $! > "$PIDFILE"
   )
   local rc
@@ -91,7 +91,7 @@ cmd_reload() {
   local out
   out=$(genconfig "$CONF_DIR" 2>&1) || { echo "$out"; return 1; }
   out=$("$BIN" validate "$CONF_DIR" 2>&1) || { echo "$out"; return 1; }
-  curl -fsS -m 10 -X POST "http://127.0.0.1:$(http_port)/-/reload" && say "Alloy config reloaded."
+  curl -fsS -m 10 -X POST "$(api_base)/-/reload" && say "Alloy config reloaded."
 }
 
 cmd_validate() {
@@ -148,6 +148,22 @@ cmd_status() {
   fi
 }
 
+cmd_update_now() {
+  if ! flock -n 8 8>"$LOCKFILE.update"; then echo "An update is already running."; return 0; fi
+  setsid "$EMHTTP/scripts/update-alloy.sh" --now >>"$LOGFILE" 2>&1 9>&- 8>&- </dev/null &
+  echo "Update started. Progress and the result appear in the status line below."
+}
+
+cmd_update_status() {
+  local running=false res="" last=0 line
+  flock -n 8 8>"$LOCKFILE.update" || running=true
+  if [ -r "$RUNDIR/update.state" ]; then
+    line=$(sed -n 's/^LAST_RESULT="\(.*\)"$/\1/p' "$RUNDIR/update.state" | head -1); res=${line//[\"\\]/}
+    last=$(sed -n 's/^LAST_CHECK="\([0-9]*\)"$/\1/p' "$RUNDIR/update.state" | head -1)
+  fi
+  printf '{"updating":%s,"last_check":%s,"result":"%s"}\n' "$running" "${last:-0}" "$res"
+}
+
 case "$1" in
   start)    shift; cmd_start "$@" ;;
   stop)     cmd_stop ;;
@@ -157,6 +173,9 @@ case "$1" in
   validate) cmd_validate ;;
   config)   cmd_config ;;
   test)     cmd_test ;;
+  update-check)  "$EMHTTP/scripts/update-alloy.sh" --check ;;
+  update-now)    cmd_update_now ;;
+  update-status) cmd_update_status ;;
   frag-list)    cmd_frag_list ;;
   frag-get)     cmd_frag_get "$2" ;;
   frag-save)    cmd_frag_save "$2" ;;

@@ -48,6 +48,7 @@ echo "==> Installing Grafana Alloy binary (pinned v$(pinned_version))"
 "$E/scripts/install-binary.sh" || echo "WARNING: binary not installed yet; it is fetched when Alloy first starts."
 after=$(installed_version)
 cfg_load
+manage_cron
 if [ "$(cfg SERVICE)" = yes ] && array_started; then
   if is_running; then
     [ "$before" != "$after" ] && {RC} restart
@@ -60,7 +61,8 @@ echo "==> Grafana Alloy (community) installed. Configure it under Settings > Uti
 
 REMOVE = f"""#!/bin/bash
 [ -x {RC} ] && {RC} stop
-rm -f {RC} /usr/local/sbin/rc.{PLUGIN} /usr/local/bin/alloy /etc/logrotate.d/{PLUGIN}
+rm -f {RC} /usr/local/sbin/rc.{PLUGIN} /usr/local/bin/alloy /etc/logrotate.d/{PLUGIN} {BOOT}/autoupdate.cron
+command -v update_cron >/dev/null 2>&1 && update_cron >/dev/null 2>&1
 rm -rf {EM} /var/lib/{PLUGIN}
 echo "Grafana Alloy plugin removed. Settings, custom fragments and the cached package are kept in {BOOT}/"
 """
