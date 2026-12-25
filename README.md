@@ -38,14 +38,21 @@ and stops before the array unmounts.
 | Metrics | host (node exporter) and container (cAdvisor) metrics to a remote-write URL |
 | Endpoints | Loki and metrics: basic auth or bearer token, tenant ID (`X-Scope-OrgID`), CA file, skip TLS verify |
 | Labels | host label name and value, static labels on every stream |
-| Advanced | Alloy UI listen address, log level, data and secrets directories |
+| Advanced | Alloy UI listen address, log level, data directory |
 | Custom fragments | write any Alloy configuration in the GUI; it is validated before it is saved |
 
-### Secrets
+### Where things are stored
 
-Passwords and tokens are **never** stored in the settings file. They are written to the secrets directory
-(default `/mnt/user/appdata/grafana-alloy/secrets`, directory mode 700, files mode 600) and handed to Alloy as file
-paths. The Unraid flash drive cannot enforce file permissions, which is why the secrets live on the array or a cache pool.
+| What | Where | Why |
+|---|---|---|
+| Settings, extra log sources, custom fragments | `/boot/config/plugins/grafana-alloy/` (flash) | Survives reboots, like every Unraid plugin's configuration |
+| Cached Alloy package (146 MB) | `/boot/config/plugins/grafana-alloy/packages/` | Boot never needs the network once cached |
+| Passwords and tokens | `/boot/config/plugins/grafana-alloy/secrets/` (flash), copied into RAM (`/var/lib/grafana-alloy/secrets`, mode 600) each time Alloy starts | Alloy only ever reads the RAM copy; the value is never in the settings file, the generated config or a command line |
+| Alloy working data (read positions) | `/var/lib/grafana-alloy/data` (RAM) by default | No constant writes to the flash drive. Optionally point it at a folder on the array to keep positions across reboots |
+| Plugin log | `/var/log/grafana-alloy.log` (RAM, rotated) | |
+
+The flash drive is FAT, so it cannot enforce file permissions on the stored secrets, the same as for any other
+credential an Unraid plugin keeps on flash. Keep the flash share private.
 
 ### Custom fragments
 

@@ -43,7 +43,7 @@ if docker info >/dev/null 2>&1; then
 fi
 # Test host runs rootless Docker; point the plugin at its socket (the plugin default is /var/run/docker.sock).
 [ -S "/run/user/$(id -u)/docker.sock" ] && export ALLOY_DOCKER_SOCK="/run/user/$(id -u)/docker.sock"
-BASE=(SERVICE=yes LOKI_URL=http://127.0.0.1:3199/loki/api/v1/push HTTP_LISTEN=127.0.0.1:12399 DATA_DIR="$SB/data" SECRETS_DIR="$SB/secrets")
+BASE=(SERVICE=yes LOKI_URL=http://127.0.0.1:3199/loki/api/v1/push HTTP_LISTEN=127.0.0.1:12399 DATA_DIR="$SB/data")
 
 echo "== 1. settings validation"
 . "$SRC/scripts/common.sh"
@@ -224,9 +224,10 @@ nocheck "SYSTEM_EXCLUDE with backslash rejected"       v 'SYSTEM_EXCLUDE=a\.b'
 nocheck "SYSTEM_EXCLUDE with brace rejected"           v 'SYSTEM_EXCLUDE=a{2}'
 
 echo "== 6. secrets, auth/tenant/TLS, fragment manager, log sources"
-SECD="$SB/secrets"
+SECD="$SB/boot/secrets"; SECR="$SB/run/secrets"
 printf 'p@ss' | "$RC" secret-set loki-password >/dev/null && ok "secret-set stores a secret" || bad "secret-set failed"
-[ "$(stat -c %a "$SECD/loki-password")" = 600 ] && [ "$(stat -c %a "$SECD")" = 700 ] && ok "secret file mode 600, dir 700" || bad "secret permissions wrong"
+[ -s "$SECD/loki-password" ] && ok "secret persisted in the flash store (boot/secrets)" || bad "secret not in flash store"
+[ "$(stat -c %a "$SECR/loki-password")" = 600 ] && [ "$(stat -c %a "$SECR")" = 700 ] && ok "RAM copy for Alloy: file mode 600, dir 700" || bad "RAM secret permissions wrong"
 [ "$(cat "$SECD/loki-password")" = 'p@ss' ] && ok "secret stored exactly (no trailing newline)" || bad "secret content wrong"
 setcfg "${BASE[@]}"; "$RC" secret-status | grep -q '"loki-password":true' && "$RC" secret-status | grep -q '"loki-token":false' && ok "secret-status reports set/unset" || bad "secret-status wrong"
 nocheck "unknown secret name rejected"            bash -c "printf x | '$RC' secret-set evil-name"
@@ -237,14 +238,16 @@ nocheck "oversize secret rejected"                bash -c "head -c 5000 /dev/zer
 nocheck "bearer auth without token refused"       gen LOKI_AUTH=bearer
 nocheck "basic auth without user refused"         gen LOKI_AUTH=basic
 check  "basic auth config validates"              gen LOKI_AUTH=basic LOKI_USER=bob LOKI_TENANT=lab
-grep -q 'password_file' "$SB/gen/00-base.alloy" && ! grep -q 'p@ss' "$SB/gen/00-base.alloy" && ok "generated config references the secret file, never its value" || bad "secret leaked into generated config"
+grep -q "password_file = \"$SECR/loki-password\"" "$SB/gen/00-base.alloy" && ! grep -q 'p@ss' "$SB/gen/00-base.alloy" && ! grep -q "$SB/boot/secrets" "$SB/gen/00-base.alloy" && ok "generated config points at the RAM copy, never the value or the flash path" || bad "secret path/value wrong in generated config"
 printf 'tok123' | "$RC" secret-set loki-token >/dev/null
 check  "bearer auth config validates"             gen LOKI_AUTH=bearer
 check  "tenant + TLS skip + CA file validate"     gen LOKI_TENANT=t1 LOKI_TLS_SKIP_VERIFY=yes LOKI_CA_FILE=/etc/ssl/certs/ca-certificates.crt
 printf 'mpass' | "$RC" secret-set metrics-password >/dev/null; printf 'mtok' | "$RC" secret-set metrics-token >/dev/null
 check  "metrics basic auth + tenant validate"     gen METRICS_URL=http://m:8428/api/v1/write METRICS_AUTH=basic METRICS_USER=u METRICS_TENANT=mt SYSTEM_METRICS=yes
-nocheck "metrics bearer w/o token refused (after clear)" bash -c "'$RC' secret-clear metrics-token >/dev/null; . '$SRC/scripts/common.sh'; ALLOY_SKIP_ARRAY=1; cp '$SRC/default.cfg' '$CFGF'; printf 'LOKI_URL=\"http://x:3100/loki/api/v1/push\"\nSECRETS_DIR=\"$SB/secrets\"\nMETRICS_URL=\"http://m/api/v1/write\"\nMETRICS_AUTH=\"bearer\"\n' >> '$CFGF'; '$SRC/scripts/genconfig.sh' '$SB/gen2'"
-printf 'mtok' | "$RC" secret-clear metrics-token >/dev/null; printf 'mtok' | "$RC" secret-set metrics-token >/dev/null
+nocheck "metrics bearer w/o token refused (after clear)" bash -c "'$RC' secret-clear metrics-token >/dev/null; . '$SRC/scripts/common.sh'; ALLOY_SKIP_ARRAY=1; cp '$SRC/default.cfg' '$CFGF'; printf 'LOKI_URL=\"http://x:3100/loki/api/v1/push\"\nMETRICS_URL=\"http://m/api/v1/write\"\nMETRICS_AUTH=\"bearer\"\n' >> '$CFGF'; '$SRC/scripts/genconfig.sh' '$SB/gen2'"
+printf 'mtok' | "$RC" secret-set metrics-token >/dev/null
+"$RC" secret-clear metrics-token >/dev/null; [ ! -e "$SECD/metrics-token" ] && [ ! -e "$SECR/metrics-token" ] && ok "secret-clear removes flash and RAM copies" || bad "secret-clear left a copy"
+printf 'mtok' | "$RC" secret-set metrics-token >/dev/null
 
 # ---- fragment manager (backend) ----
 setcfg "${BASE[@]}"

@@ -87,7 +87,6 @@ validate_cfg() {
   chk HTTP_LISTEN      '^[0-9.]+:[0-9]{1,5}$' "ip:port, e.g. 0.0.0.0:12345"
   chk LOG_LEVEL        '^(debug|info|warn|error)$' "debug, info, warn or error"
   chk DATA_DIR         '^/[A-Za-z0-9_./-]+$' "absolute path, letters digits . _ - /"
-  chk SECRETS_DIR      '^/[A-Za-z0-9_./-]+$' "absolute path, letters digits . _ - /"
   chk LOKI_AUTH        '^(none|basic|bearer)$' "must be none, basic or bearer"
   chk LOKI_USER        '^[A-Za-z0-9_.@:-]{0,128}$' "letters, digits and _ . @ : - only"
   chk LOKI_TENANT      '^[A-Za-z0-9_.-]{0,150}$' "letters, digits and _ . - only"
@@ -99,8 +98,8 @@ validate_cfg() {
   chk METRICS_TLS_SKIP_VERIFY '^(yes|no)$' "must be yes or no"
   chk METRICS_CA_FILE  '^$|^/[A-Za-z0-9_./-]+$' "absolute path or empty"
   [[ ${CFG[DATA_DIR]-} == *..* ]] && ERRORS+=("DATA_DIR: '..' not allowed")
-  [[ ${CFG[SECRETS_DIR]-} == *..* ]] && ERRORS+=("SECRETS_DIR: '..' not allowed")
   if [ -n "$strict" ]; then
+    sync_secrets
     [ -n "${CFG[LOKI_URL]-}" ] || ERRORS+=("LOKI_URL: required")
     if [ "${CFG[LOKI_AUTH]-}" = basic ]; then
       [ -n "${CFG[LOKI_USER]-}" ] || ERRORS+=("LOKI_USER: required for basic auth")
@@ -156,11 +155,28 @@ pid_of() {
 is_running() { [ -n "$(pid_of)" ]; }
 
 # --- secrets -----------------------------------------------------------------
-# Secrets live in SECRETS_DIR (default under appdata, where file modes work),
-# never in the settings file and never on the command line.
+# Persistent copy: $BOOT/secrets on the flash drive, like other Unraid plugin
+# credentials (FAT cannot enforce file modes, so keep the flash drive private).
+# Alloy never reads the flash copy: at each start the files are copied into RAM
+# ($RUNDIR/secrets, dir 700 / files 600) and the generated config points there.
+# Secret values are never kept in the settings file or passed on a command line.
+SECRET_STORE="${ALLOY_SECRETS:-$BOOT/secrets}"
+SECRET_RUN="$RUNDIR/secrets"
 SECRET_NAMES="loki-password loki-token metrics-password metrics-token"
-secret_path() { printf '%s/%s' "$(cfg SECRETS_DIR)" "$1"; }
+secret_path() { printf '%s/%s' "$SECRET_RUN" "$1"; }
 valid_secret_name() { local n; for n in $SECRET_NAMES; do [ "$n" = "$1" ] && return 0; done; return 1; }
+sync_secrets() {
+  local n
+  ( umask 077; mkdir -p "$SECRET_RUN" ) 2>/dev/null || return 1
+  chmod 700 "$SECRET_RUN" 2>/dev/null
+  for n in $SECRET_NAMES; do rm -f "$SECRET_RUN/$n"; done
+  for n in $SECRET_NAMES; do
+    if [ -s "$SECRET_STORE/$n" ]; then
+      ( umask 077; cp "$SECRET_STORE/$n" "$SECRET_RUN/$n" ) && chmod 600 "$SECRET_RUN/$n" 2>/dev/null
+    fi
+  done
+  return 0
+}
 
 # --- log source rows (sources.conf) -------------------------------------------
 # One source per line, ';'-separated (no field may contain ';'):

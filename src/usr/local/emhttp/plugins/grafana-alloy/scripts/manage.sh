@@ -130,37 +130,37 @@ cmd_sources_save() {
 }
 
 # --- secrets ------------------------------------------------------------------
+# Stored on flash ($SECRET_STORE) and mirrored into RAM for Alloy (see common.sh).
 cmd_secret_set() {
-  local n=$1 dir val
+  local n=$1 val
   valid_secret_name "$n" || { echo "Unknown secret."; return 1; }
-  cfg_load
-  dir=$(cfg SECRETS_DIR)
   val=$(head -c $((MAX_SECRET_BYTES + 1)))
   if [ -z "$val" ]; then echo "Empty value; nothing saved."; return 1; fi
   if [ "${#val}" -gt "$MAX_SECRET_BYTES" ]; then echo "Value too long."; return 1; fi
   if [[ $val == *$'\n'* ]]; then echo "Value must be a single line."; return 1; fi
-  ( umask 077; mkdir -p "$dir" && chmod 700 "$dir" 2>/dev/null
-    printf '%s' "$val" > "$dir/$n.tmp" && chmod 600 "$dir/$n.tmp" && mv -f "$dir/$n.tmp" "$dir/$n" ) \
-    || { echo "Could not write the secret to $dir (is the array started?)."; return 1; }
-  echo "Secret '$n' saved (stored in $dir, mode 600)."
+  ( umask 077; mkdir -p "$SECRET_STORE" \
+    && printf '%s' "$val" > "$SECRET_STORE/$n.tmp" && mv -f "$SECRET_STORE/$n.tmp" "$SECRET_STORE/$n" ) \
+    || { echo "Could not write the secret to $SECRET_STORE."; return 1; }
+  chmod 600 "$SECRET_STORE/$n" 2>/dev/null
+  sync_secrets
+  echo "Secret '$n' saved. Restart Alloy to use it."
 }
 
 cmd_secret_clear() {
   local n=$1
   valid_secret_name "$n" || { echo "Unknown secret."; return 1; }
-  cfg_load
-  rm -f "$(secret_path "$n")"
+  rm -f "$SECRET_STORE/$n"
+  sync_secrets
   echo "Secret '$n' cleared."
 }
 
 cmd_secret_status() {
   local n first=1
-  cfg_load
   printf '{'
   for n in $SECRET_NAMES; do
     [ $first -eq 1 ] || printf ','
     first=0
-    if [ -s "$(secret_path "$n")" ]; then printf '"%s":true' "$n"; else printf '"%s":false' "$n"; fi
+    if [ -s "$SECRET_STORE/$n" ]; then printf '"%s":true' "$n"; else printf '"%s":false' "$n"; fi
   done
   printf '}\n'
 }

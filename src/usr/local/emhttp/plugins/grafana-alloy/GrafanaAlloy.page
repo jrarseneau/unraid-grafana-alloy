@@ -239,12 +239,7 @@ function a_sel($k, $opts) { global $cfg; $c = $cfg[$k] ?? ''; $h = ''; foreach (
   <dt>Data directory:</dt>
   <dd><input type="text" class="alloy-field" name="DATA_DIR" value="<?=a_val('DATA_DIR')?>"></dd>
 </dl>
-<blockquote class="inline_help"><p>Holds Alloy's read positions so a restart does not re-ship logs. Keep it on the array or a cache pool, not in RAM.</p></blockquote>
-<dl>
-  <dt>Secrets directory:</dt>
-  <dd><input type="text" class="alloy-field" name="SECRETS_DIR" value="<?=a_val('SECRETS_DIR')?>"></dd>
-</dl>
-<blockquote class="inline_help"><p>Where passwords and tokens are stored (directory mode 700, files mode 600). Keep it on the array or a cache pool: the flash drive cannot enforce file permissions.</p></blockquote>
+<blockquote class="inline_help"><p>Alloy's working data (file read positions). The default is in RAM, which avoids constant writes to the flash drive and is lost on reboot. To keep positions across reboots, point this at a folder on the array or a cache pool; Alloy then needs the array to be started, which it already waits for.</p></blockquote>
 
 <?PHP
 $frags = glob('/boot/config/plugins/grafana-alloy/custom/*.alloy') ?: [];
@@ -266,7 +261,7 @@ $fraglist = $frags ? implode(', ', array_map(function ($f) { return htmlspecialc
 </form>
 
 <div class="title"><span class="left"><i class="fa fa-key title"></i>Secrets</span></div>
-<p>Passwords and tokens are written straight to the secrets directory (mode 600) and are never shown again or stored in the settings file. A saved secret takes effect when Alloy restarts.</p>
+<p>Passwords and tokens are stored on the flash drive, apart from the settings file, and copied into RAM (mode 600) each time Alloy starts. They are never shown again. A saved secret takes effect when Alloy restarts. The flash drive cannot enforce file permissions, so keep it private, as for any Unraid credential.</p>
 <table class="alloy-status" id="sec-table"></table>
 
 <div class="title"><span class="left"><i class="fa fa-list title"></i>Extra log files</span></div>

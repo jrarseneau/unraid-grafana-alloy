@@ -7,7 +7,8 @@
 - First public release of Grafana Alloy (community) for Unraid
 - Settings page under Settings > Utilities > Grafana Alloy: Docker logs, system logs, syslog receiver, metrics
 - Extra log files table, validated custom Alloy fragments, per-endpoint auth (basic/bearer), tenant ID, CA file
-- Secrets stored outside the settings file (mode 600) and passed to Alloy as file paths
+- Secrets kept on flash apart from the settings file and copied into RAM (mode 600) at each start; Alloy reads only the RAM copy
+- Alloy working data in RAM by default; nothing depends on /mnt/user or an appdata share
 - Pinned Alloy with SHA256 verification; package cached on flash so boot never needs the network
 - Starts after Docker is up, stops before the array unmounts; Alloy UI on loopback by default
 </CHANGES>
@@ -259,12 +260,7 @@ function a_sel($k, $opts) { global $cfg; $c = $cfg[$k] ?? ''; $h = ''; foreach (
   <dt>Data directory:</dt>
   <dd><input type="text" class="alloy-field" name="DATA_DIR" value="<?=a_val('DATA_DIR')?>"></dd>
 </dl>
-<blockquote class="inline_help"><p>Holds Alloy's read positions so a restart does not re-ship logs. Keep it on the array or a cache pool, not in RAM.</p></blockquote>
-<dl>
-  <dt>Secrets directory:</dt>
-  <dd><input type="text" class="alloy-field" name="SECRETS_DIR" value="<?=a_val('SECRETS_DIR')?>"></dd>
-</dl>
-<blockquote class="inline_help"><p>Where passwords and tokens are stored (directory mode 700, files mode 600). Keep it on the array or a cache pool: the flash drive cannot enforce file permissions.</p></blockquote>
+<blockquote class="inline_help"><p>Alloy's working data (file read positions). The default is in RAM, which avoids constant writes to the flash drive and is lost on reboot. To keep positions across reboots, point this at a folder on the array or a cache pool; Alloy then needs the array to be started, which it already waits for.</p></blockquote>
 
 <?PHP
 $frags = glob('/boot/config/plugins/grafana-alloy/custom/*.alloy') ?: [];
@@ -286,7 +282,7 @@ $fraglist = $frags ? implode(', ', array_map(function ($f) { return htmlspecialc
 </form>
 
 <div class="title"><span class="left"><i class="fa fa-key title"></i>Secrets</span></div>
-<p>Passwords and tokens are written straight to the secrets directory (mode 600) and are never shown again or stored in the settings file. A saved secret takes effect when Alloy restarts.</p>
+<p>Passwords and tokens are stored on the flash drive, apart from the settings file, and copied into RAM (mode 600) each time Alloy starts. They are never shown again. A saved secret takes effect when Alloy restarts. The flash drive cannot enforce file permissions, so keep it private, as for any Unraid credential.</p>
 <table class="alloy-status" id="sec-table"></table>
 
 <div class="title"><span class="left"><i class="fa fa-list title"></i>Extra log files</span></div>
@@ -513,8 +509,7 @@ SYSTEM_METRICS_JOB="node"
 SCRAPE_INTERVAL="30s"
 HTTP_LISTEN="127.0.0.1:12345"
 LOG_LEVEL="info"
-DATA_DIR="/mnt/user/appdata/grafana-alloy/data"
-SECRETS_DIR="/mnt/user/appdata/grafana-alloy/secrets"]]></INLINE>
+DATA_DIR="/var/lib/grafana-alloy/data"]]></INLINE>
 </FILE>
 <FILE Name="/usr/local/emhttp/plugins/grafana-alloy/event/docker_started" Mode="0755">
 <INLINE><![CDATA[#!/bin/bash
@@ -759,7 +754,6 @@ validate_cfg() {
   chk HTTP_LISTEN      '^[0-9.]+:[0-9]{1,5}$' "ip:port, e.g. 0.0.0.0:12345"
   chk LOG_LEVEL        '^(debug|info|warn|error)$' "debug, info, warn or error"
   chk DATA_DIR         '^/[A-Za-z0-9_./-]+$' "absolute path, letters digits . _ - /"
-  chk SECRETS_DIR      '^/[A-Za-z0-9_./-]+$' "absolute path, letters digits . _ - /"
   chk LOKI_AUTH        '^(none|basic|bearer)$' "must be none, basic or bearer"
   chk LOKI_USER        '^[A-Za-z0-9_.@:-]{0,128}$' "letters, digits and _ . @ : - only"
   chk LOKI_TENANT      '^[A-Za-z0-9_.-]{0,150}$' "letters, digits and _ . - only"
@@ -771,8 +765,8 @@ validate_cfg() {
   chk METRICS_TLS_SKIP_VERIFY '^(yes|no)$' "must be yes or no"
   chk METRICS_CA_FILE  '^$|^/[A-Za-z0-9_./-]+$' "absolute path or empty"
   [[ ${CFG[DATA_DIR]-} == *..* ]] && ERRORS+=("DATA_DIR: '..' not allowed")
-  [[ ${CFG[SECRETS_DIR]-} == *..* ]] && ERRORS+=("SECRETS_DIR: '..' not allowed")
   if [ -n "$strict" ]; then
+    sync_secrets
     [ -n "${CFG[LOKI_URL]-}" ] || ERRORS+=("LOKI_URL: required")
     if [ "${CFG[LOKI_AUTH]-}" = basic ]; then
       [ -n "${CFG[LOKI_USER]-}" ] || ERRORS+=("LOKI_USER: required for basic auth")
@@ -828,11 +822,28 @@ pid_of() {
 is_running() { [ -n "$(pid_of)" ]; }
 
 # --- secrets -----------------------------------------------------------------
-# Secrets live in SECRETS_DIR (default under appdata, where file modes work),
-# never in the settings file and never on the command line.
+# Persistent copy: $BOOT/secrets on the flash drive, like other Unraid plugin
+# credentials (FAT cannot enforce file modes, so keep the flash drive private).
+# Alloy never reads the flash copy: at each start the files are copied into RAM
+# ($RUNDIR/secrets, dir 700 / files 600) and the generated config points there.
+# Secret values are never kept in the settings file or passed on a command line.
+SECRET_STORE="${ALLOY_SECRETS:-$BOOT/secrets}"
+SECRET_RUN="$RUNDIR/secrets"
 SECRET_NAMES="loki-password loki-token metrics-password metrics-token"
-secret_path() { printf '%s/%s' "$(cfg SECRETS_DIR)" "$1"; }
+secret_path() { printf '%s/%s' "$SECRET_RUN" "$1"; }
 valid_secret_name() { local n; for n in $SECRET_NAMES; do [ "$n" = "$1" ] && return 0; done; return 1; }
+sync_secrets() {
+  local n
+  ( umask 077; mkdir -p "$SECRET_RUN" ) 2>/dev/null || return 1
+  chmod 700 "$SECRET_RUN" 2>/dev/null
+  for n in $SECRET_NAMES; do rm -f "$SECRET_RUN/$n"; done
+  for n in $SECRET_NAMES; do
+    if [ -s "$SECRET_STORE/$n" ]; then
+      ( umask 077; cp "$SECRET_STORE/$n" "$SECRET_RUN/$n" ) && chmod 600 "$SECRET_RUN/$n" 2>/dev/null
+    fi
+  done
+  return 0
+}
 
 # --- log source rows (sources.conf) -------------------------------------------
 # One source per line, ';'-separated (no field may contain ';'):
@@ -1414,37 +1425,37 @@ cmd_sources_save() {
 }
 
 # --- secrets ------------------------------------------------------------------
+# Stored on flash ($SECRET_STORE) and mirrored into RAM for Alloy (see common.sh).
 cmd_secret_set() {
-  local n=$1 dir val
+  local n=$1 val
   valid_secret_name "$n" || { echo "Unknown secret."; return 1; }
-  cfg_load
-  dir=$(cfg SECRETS_DIR)
   val=$(head -c $((MAX_SECRET_BYTES + 1)))
   if [ -z "$val" ]; then echo "Empty value; nothing saved."; return 1; fi
   if [ "${#val}" -gt "$MAX_SECRET_BYTES" ]; then echo "Value too long."; return 1; fi
   if [[ $val == *$'\n'* ]]; then echo "Value must be a single line."; return 1; fi
-  ( umask 077; mkdir -p "$dir" && chmod 700 "$dir" 2>/dev/null
-    printf '%s' "$val" > "$dir/$n.tmp" && chmod 600 "$dir/$n.tmp" && mv -f "$dir/$n.tmp" "$dir/$n" ) \
-    || { echo "Could not write the secret to $dir (is the array started?)."; return 1; }
-  echo "Secret '$n' saved (stored in $dir, mode 600)."
+  ( umask 077; mkdir -p "$SECRET_STORE" \
+    && printf '%s' "$val" > "$SECRET_STORE/$n.tmp" && mv -f "$SECRET_STORE/$n.tmp" "$SECRET_STORE/$n" ) \
+    || { echo "Could not write the secret to $SECRET_STORE."; return 1; }
+  chmod 600 "$SECRET_STORE/$n" 2>/dev/null
+  sync_secrets
+  echo "Secret '$n' saved. Restart Alloy to use it."
 }
 
 cmd_secret_clear() {
   local n=$1
   valid_secret_name "$n" || { echo "Unknown secret."; return 1; }
-  cfg_load
-  rm -f "$(secret_path "$n")"
+  rm -f "$SECRET_STORE/$n"
+  sync_secrets
   echo "Secret '$n' cleared."
 }
 
 cmd_secret_status() {
   local n first=1
-  cfg_load
   printf '{'
   for n in $SECRET_NAMES; do
     [ $first -eq 1 ] || printf ','
     first=0
-    if [ -s "$(secret_path "$n")" ]; then printf '"%s":true' "$n"; else printf '"%s":false' "$n"; fi
+    if [ -s "$SECRET_STORE/$n" ]; then printf '"%s":true' "$n"; else printf '"%s":false' "$n"; fi
   done
   printf '}\n'
 }]]></INLINE>
