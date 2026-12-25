@@ -1,11 +1,11 @@
 Menu="Utilities"
 Title="Grafana Alloy"
-Icon="alloy.png"
+Icon="grafana-alloy.png"
 Markdown="false"
 ---
 <?PHP
 /* Grafana Alloy plugin settings page. */
-$cfg = parse_plugin_cfg('alloy');
+$cfg = parse_plugin_cfg('grafana-alloy');
 function a_val($k) { global $cfg; return htmlspecialchars($cfg[$k] ?? '', ENT_QUOTES); }
 function a_yn($k)  { global $cfg; $c = $cfg[$k] ?? 'no'; return mk_option($c, 'yes', 'Yes') . mk_option($c, 'no', 'No'); }
 function a_sel($k, $opts) { global $cfg; $c = $cfg[$k] ?? ''; $h = ''; foreach ($opts as $o) $h .= mk_option($c, $o, $o); return $h; }
@@ -39,8 +39,8 @@ function a_sel($k, $opts) { global $cfg; $c = $cfg[$k] ?? ''; $h = ''; foreach (
 
 <div class="title"><span class="left"><i class="fa fa-cog title"></i>Settings</span></div>
 <form method="POST" action="/update.php" target="progressFrame">
-<input type="hidden" name="#file" value="alloy/alloy.cfg">
-<input type="hidden" name="#command" value="/plugins/alloy/scripts/apply.sh">
+<input type="hidden" name="#file" value="grafana-alloy/grafana-alloy.cfg">
+<input type="hidden" name="#command" value="/plugins/grafana-alloy/scripts/apply.sh">
 
 <dl>
   <dt>Start Alloy with the array:</dt>
@@ -196,12 +196,12 @@ function a_sel($k, $opts) { global $cfg; $c = $cfg[$k] ?? ''; $h = ''; foreach (
 <blockquote class="inline_help"><p>Holds Alloy's read positions so a restart does not re-ship logs. Keep it on the array or a cache pool, not in RAM.</p></blockquote>
 
 <?PHP
-$frags = glob('/boot/config/plugins/alloy/custom/*.alloy') ?: [];
+$frags = glob('/boot/config/plugins/grafana-alloy/custom/*.alloy') ?: [];
 $fraglist = $frags ? implode(', ', array_map(function ($f) { return htmlspecialchars(basename($f), ENT_QUOTES); }, $frags)) : 'none yet';
 ?>
 <dl>
   <dt>Custom fragments:</dt>
-  <dd><code>/boot/config/plugins/alloy/custom/*.alloy</code> &mdash; loaded: <?=$fraglist?></dd>
+  <dd><code>/boot/config/plugins/grafana-alloy/custom/*.alloy</code> &mdash; loaded: <?=$fraglist?></dd>
 </dl>
 <blockquote class="inline_help"><p>Any <code>.alloy</code> file placed there is added to the config. It can forward to <code>loki.write.default.receiver</code> and <code>prometheus.remote_write.default.receiver</code>.</p></blockquote>
 
@@ -219,7 +219,7 @@ $fraglist = $frags ? implode(', ', array_map(function ($f) { return htmlspecialc
 <pre id="alloy-log"></pre>
 
 <script>
-var ALLOY_EXEC = '/plugins/alloy/include/exec.php';
+var ALLOY_EXEC = '/plugins/grafana-alloy/include/exec.php';
 var ALLOY_PORT = '12345';
 
 function alloyFmtUp(s) {

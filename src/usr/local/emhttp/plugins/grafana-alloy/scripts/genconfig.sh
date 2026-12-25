@@ -1,12 +1,12 @@
 #!/bin/bash
-# Generate Alloy config fragments from /boot/config/plugins/alloy/alloy.cfg.
+# Generate Alloy config fragments from /boot/config/plugins/grafana-alloy/grafana-alloy.cfg.
 # Usage: genconfig.sh [outdir]   (default: /var/lib/alloy/conf)
 #
 # Contract for user fragments in custom/*.alloy: the generated config always
 # provides loki.write "default" and, when METRICS_URL is set,
 # prometheus.remote_write "default". Built-in components are all named
 # plugin_* so they never collide with names used in user fragments.
-. "${ALLOY_EMHTTP:-/usr/local/emhttp/plugins/alloy}/scripts/common.sh"
+. "${ALLOY_EMHTTP:-/usr/local/emhttp/plugins/grafana-alloy}/scripts/common.sh"
 
 genconfig() {
   local out=$1

@@ -2,7 +2,7 @@
 # Install the pinned Alloy binary into /usr/local/bin (RAM) from the zip cached on flash.
 # Downloads (with retries) only when the cached zip is missing or fails its SHA256 check.
 # Never uses the GitHub API and never depends on "latest".
-. "${ALLOY_EMHTTP:-/usr/local/emhttp/plugins/alloy}/scripts/common.sh"
+. "${ALLOY_EMHTTP:-/usr/local/emhttp/plugins/grafana-alloy}/scripts/common.sh"
 
 ver=$(pinned_version); sha=$(pinned_sha256); base=$(pinned_urlbase)
 if [ -z "$ver" ] || [ -z "$sha" ] || [ -z "$base" ]; then echo "version.env is missing or incomplete: $VERSION_ENV"; exit 1; fi

@@ -1,30 +1,28 @@
 <?xml version='1.0' standalone='yes'?>
 
-<PLUGIN name="alloy" author="jrlab" version="2026.12.24" min="7.0.0" icon="alloy.png" support="https://github.com/grafana/alloy">
+<PLUGIN name="grafana-alloy" author="jrarseneau" version="2026.12.24" min="7.0.0" icon="grafana-alloy.png" pluginURL="https://raw.githubusercontent.com/jrarseneau/unraid-grafana-alloy/main/grafana-alloy.plg" support="https://github.com/jrarseneau/unraid-grafana-alloy/issues">
 
 <CHANGES>
 ###2026.12.24
-- Rebuilt as a full plugin with a WebGUI settings page (Settings > Utilities > Grafana Alloy)
-- Pinned Alloy v1.23.0 with SHA256 check; zip cached on flash, boot never needs the network
-- Starts on the docker_started/started events, stops on stopping_svcs
-- Config generated from settings; custom fragments in /boot/config/plugins/alloy/custom/
-- Position data stored in appdata, not RAM
+- Initial public release of Grafana Alloy (community) for Unraid
+- WebGUI settings page under Settings > Utilities > Grafana Alloy
+- Pinned Alloy with SHA256 verification; package cached on flash so boot never needs the network
 </CHANGES>
 
-<FILE Name="/usr/local/emhttp/plugins/alloy/version.env" Mode="0644">
+<FILE Name="/usr/local/emhttp/plugins/grafana-alloy/version.env" Mode="0644">
 <INLINE><![CDATA[ALLOY_VERSION=1.23.0
 ALLOY_SHA256=4f29754be839b01d336fc5cc1432a78f8e8c1dc6b827cc92d9f5adfcea5a7863
 ALLOY_URL_BASE=https://github.com/grafana/alloy/releases/download/v1.23.0]]></INLINE>
 </FILE>
-<FILE Name="/usr/local/emhttp/plugins/alloy/Alloy.page" Mode="0644">
+<FILE Name="/usr/local/emhttp/plugins/grafana-alloy/GrafanaAlloy.page" Mode="0644">
 <INLINE><![CDATA[Menu="Utilities"
 Title="Grafana Alloy"
-Icon="alloy.png"
+Icon="grafana-alloy.png"
 Markdown="false"
 ---
 <?PHP
 /* Grafana Alloy plugin settings page. */
-$cfg = parse_plugin_cfg('alloy');
+$cfg = parse_plugin_cfg('grafana-alloy');
 function a_val($k) { global $cfg; return htmlspecialchars($cfg[$k] ?? '', ENT_QUOTES); }
 function a_yn($k)  { global $cfg; $c = $cfg[$k] ?? 'no'; return mk_option($c, 'yes', 'Yes') . mk_option($c, 'no', 'No'); }
 function a_sel($k, $opts) { global $cfg; $c = $cfg[$k] ?? ''; $h = ''; foreach ($opts as $o) $h .= mk_option($c, $o, $o); return $h; }
@@ -58,8 +56,8 @@ function a_sel($k, $opts) { global $cfg; $c = $cfg[$k] ?? ''; $h = ''; foreach (
 
 <div class="title"><span class="left"><i class="fa fa-cog title"></i>Settings</span></div>
 <form method="POST" action="/update.php" target="progressFrame">
-<input type="hidden" name="#file" value="alloy/alloy.cfg">
-<input type="hidden" name="#command" value="/plugins/alloy/scripts/apply.sh">
+<input type="hidden" name="#file" value="grafana-alloy/grafana-alloy.cfg">
+<input type="hidden" name="#command" value="/plugins/grafana-alloy/scripts/apply.sh">
 
 <dl>
   <dt>Start Alloy with the array:</dt>
@@ -215,12 +213,12 @@ function a_sel($k, $opts) { global $cfg; $c = $cfg[$k] ?? ''; $h = ''; foreach (
 <blockquote class="inline_help"><p>Holds Alloy's read positions so a restart does not re-ship logs. Keep it on the array or a cache pool, not in RAM.</p></blockquote>
 
 <?PHP
-$frags = glob('/boot/config/plugins/alloy/custom/*.alloy') ?: [];
+$frags = glob('/boot/config/plugins/grafana-alloy/custom/*.alloy') ?: [];
 $fraglist = $frags ? implode(', ', array_map(function ($f) { return htmlspecialchars(basename($f), ENT_QUOTES); }, $frags)) : 'none yet';
 ?>
 <dl>
   <dt>Custom fragments:</dt>
-  <dd><code>/boot/config/plugins/alloy/custom/*.alloy</code> &mdash; loaded: <?=$fraglist?></dd>
+  <dd><code>/boot/config/plugins/grafana-alloy/custom/*.alloy</code> &mdash; loaded: <?=$fraglist?></dd>
 </dl>
 <blockquote class="inline_help"><p>Any <code>.alloy</code> file placed there is added to the config. It can forward to <code>loki.write.default.receiver</code> and <code>prometheus.remote_write.default.receiver</code>.</p></blockquote>
 
@@ -238,7 +236,7 @@ $fraglist = $frags ? implode(', ', array_map(function ($f) { return htmlspecialc
 <pre id="alloy-log"></pre>
 
 <script>
-var ALLOY_EXEC = '/plugins/alloy/include/exec.php';
+var ALLOY_EXEC = '/plugins/grafana-alloy/include/exec.php';
 var ALLOY_PORT = '12345';
 
 function alloyFmtUp(s) {
@@ -279,16 +277,16 @@ function alloyUI() { window.open('http://' + location.hostname + ':' + ALLOY_POR
 $(function () { alloyStatus(); alloyLog(); setInterval(alloyStatus, 5000); });
 </script>]]></INLINE>
 </FILE>
-<FILE Name="/usr/local/emhttp/plugins/alloy/README.md" Mode="0644">
+<FILE Name="/usr/local/emhttp/plugins/grafana-alloy/README.md" Mode="0644">
 <INLINE><![CDATA[**Grafana Alloy**
 
 Runs [Grafana Alloy](https://grafana.com/docs/alloy/) natively on Unraid and ships Docker container logs, system logs, optional syslog and optional metrics to Loki and a Prometheus-compatible store. Configure it under Settings, Utilities, Grafana Alloy.
 
 - Alloy is pinned to a verified version and cached on the flash drive, so boot does not depend on the network.
-- The Alloy config is generated from the settings page. Extra fragments go in `/boot/config/plugins/alloy/custom/*.alloy`.
+- The Alloy config is generated from the settings page. Extra fragments go in `/boot/config/plugins/grafana-alloy/custom/*.alloy`.
 - Alloy starts after Docker is up and stops before the array unmounts.]]></INLINE>
 </FILE>
-<FILE Name="/usr/local/emhttp/plugins/alloy/default.cfg" Mode="0644">
+<FILE Name="/usr/local/emhttp/plugins/grafana-alloy/default.cfg" Mode="0644">
 <INLINE><![CDATA[SERVICE="no"
 HOST_LABEL=""
 HOST_LABEL_NAME="host"
@@ -319,33 +317,33 @@ HTTP_LISTEN="0.0.0.0:12345"
 LOG_LEVEL="info"
 DATA_DIR="/mnt/user/appdata/alloy/data"]]></INLINE>
 </FILE>
-<FILE Name="/usr/local/emhttp/plugins/alloy/event/docker_started" Mode="0755">
+<FILE Name="/usr/local/emhttp/plugins/grafana-alloy/event/docker_started" Mode="0755">
 <INLINE><![CDATA[#!/bin/bash
 # Docker is up: make sure Alloy is running (no-op if the `started` hook already did it).
-E=/usr/local/emhttp/plugins/alloy
+E=/usr/local/emhttp/plugins/grafana-alloy
 . $E/scripts/common.sh
 cfg_load
 [ "$(cfg SERVICE)" = yes ] || exit 0
-setsid $E/scripts/rc.alloy start >/dev/null 2>&1 &
+setsid $E/scripts/rc.grafana-alloy start >/dev/null 2>&1 &
 exit 0]]></INLINE>
 </FILE>
-<FILE Name="/usr/local/emhttp/plugins/alloy/event/started" Mode="0755">
+<FILE Name="/usr/local/emhttp/plugins/grafana-alloy/event/started" Mode="0755">
 <INLINE><![CDATA[#!/bin/bash
 # Array started: bring Alloy up in the background (waits for Docker if enabled).
-E=/usr/local/emhttp/plugins/alloy
+E=/usr/local/emhttp/plugins/grafana-alloy
 . $E/scripts/common.sh
 cfg_load
 [ "$(cfg SERVICE)" = yes ] || exit 0
-setsid $E/scripts/rc.alloy start --wait-docker >/dev/null 2>&1 &
+setsid $E/scripts/rc.grafana-alloy start --wait-docker >/dev/null 2>&1 &
 exit 0]]></INLINE>
 </FILE>
-<FILE Name="/usr/local/emhttp/plugins/alloy/event/stopping_svcs" Mode="0755">
+<FILE Name="/usr/local/emhttp/plugins/grafana-alloy/event/stopping_svcs" Mode="0755">
 <INLINE><![CDATA[#!/bin/bash
 # Array is stopping: stop Alloy before /mnt/user (its data dir) is unmounted.
-/usr/local/emhttp/plugins/alloy/scripts/rc.alloy stop >/dev/null 2>&1
+/usr/local/emhttp/plugins/grafana-alloy/scripts/rc.grafana-alloy stop >/dev/null 2>&1
 exit 0]]></INLINE>
 </FILE>
-<FILE Name="/usr/local/emhttp/plugins/alloy/include/exec.php" Mode="0644">
+<FILE Name="/usr/local/emhttp/plugins/grafana-alloy/include/exec.php" Mode="0644">
 <INLINE><![CDATA[<?PHP
 /* AJAX endpoint for the Grafana Alloy settings page.
  * Read actions use GET; anything that changes state requires POST
@@ -355,8 +353,8 @@ exit 0]]></INLINE>
  */
 header('Content-Type: application/json');
 
-const ALLOY_RC  = '/usr/local/emhttp/plugins/alloy/scripts/rc.alloy';
-const ALLOY_LOG = '/var/log/alloy.log';
+const ALLOY_RC  = '/usr/local/emhttp/plugins/grafana-alloy/scripts/rc.grafana-alloy';
+const ALLOY_LOG = '/var/log/grafana-alloy.log';
 
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 $action = $method === 'POST' ? ($_POST['action'] ?? '') : ($_GET['action'] ?? '');
@@ -390,12 +388,12 @@ if ($action === 'log' && $method === 'GET') {
   echo json_encode(['ok' => false, 'output' => 'bad request']);
 }]]></INLINE>
 </FILE>
-<FILE Name="/usr/local/emhttp/plugins/alloy/scripts/apply.sh" Mode="0755">
+<FILE Name="/usr/local/emhttp/plugins/grafana-alloy/scripts/apply.sh" Mode="0755">
 <INLINE><![CDATA[#!/bin/bash
-# Run by /update.php after the settings form saved alloy.cfg.
+# Run by /update.php after the settings form saved grafana-alloy.cfg.
 # Validates the new settings, then restarts (or stops) Alloy accordingly.
-. "${ALLOY_EMHTTP:-/usr/local/emhttp/plugins/alloy}/scripts/common.sh"
-RC="$EMHTTP/scripts/rc.alloy"
+. "${ALLOY_EMHTTP:-/usr/local/emhttp/plugins/grafana-alloy}/scripts/common.sh"
+RC="$EMHTTP/scripts/rc.grafana-alloy"
 
 cfg_load
 strict=""; [ "$(cfg SERVICE)" = yes ] && strict=strict
@@ -412,25 +410,25 @@ else
   echo "Alloy is disabled (it will not start with the array)."
 fi]]></INLINE>
 </FILE>
-<FILE Name="/usr/local/emhttp/plugins/alloy/scripts/common.sh" Mode="0755">
+<FILE Name="/usr/local/emhttp/plugins/grafana-alloy/scripts/common.sh" Mode="0755">
 <INLINE><![CDATA[#!/bin/bash
 # Shared helpers for the Grafana Alloy Unraid plugin.
 # Sourced by rc.alloy, apply.sh, genconfig.sh and install-binary.sh.
 # Every path can be overridden with ALLOY_* env vars so the scripts can be
 # tested off-box against a scratch directory.
 
-EMHTTP="${ALLOY_EMHTTP:-/usr/local/emhttp/plugins/alloy}"
-BOOT="${ALLOY_BOOT:-/boot/config/plugins/alloy}"
-CFG_FILE="${ALLOY_CFG:-$BOOT/alloy.cfg}"
+EMHTTP="${ALLOY_EMHTTP:-/usr/local/emhttp/plugins/grafana-alloy}"
+BOOT="${ALLOY_BOOT:-/boot/config/plugins/grafana-alloy}"
+CFG_FILE="${ALLOY_CFG:-$BOOT/grafana-alloy.cfg}"
 DEFAULT_CFG="${ALLOY_DEFAULT_CFG:-$EMHTTP/default.cfg}"
 CUSTOM_DIR="${ALLOY_CUSTOM:-$BOOT/custom}"
 PKG_DIR="${ALLOY_PKG:-$BOOT/packages}"
 BIN="${ALLOY_BIN:-/usr/local/bin/alloy}"
-RUNDIR="${ALLOY_RUNDIR:-/var/lib/alloy}"
+RUNDIR="${ALLOY_RUNDIR:-/var/lib/grafana-alloy}"
 CONF_DIR="$RUNDIR/conf"
-PIDFILE="${ALLOY_PIDFILE:-/var/run/alloy.pid}"
-LOCKFILE="${ALLOY_LOCK:-/var/run/alloy.lock}"
-LOGFILE="${ALLOY_LOGFILE:-/var/log/alloy.log}"
+PIDFILE="${ALLOY_PIDFILE:-/var/run/grafana-alloy.pid}"
+LOCKFILE="${ALLOY_LOCK:-/var/run/grafana-alloy.lock}"
+LOGFILE="${ALLOY_LOGFILE:-/var/log/grafana-alloy.log}"
 VERSION_ENV="${ALLOY_VERSION_ENV:-$EMHTTP/version.env}"
 VARINI="${ALLOY_VARINI:-/var/local/emhttp/var.ini}"
 DOCKER_SOCK="${ALLOY_DOCKER_SOCK:-/var/run/docker.sock}"
@@ -543,16 +541,16 @@ pid_of() {
 }
 is_running() { [ -n "$(pid_of)" ]; }]]></INLINE>
 </FILE>
-<FILE Name="/usr/local/emhttp/plugins/alloy/scripts/genconfig.sh" Mode="0755">
+<FILE Name="/usr/local/emhttp/plugins/grafana-alloy/scripts/genconfig.sh" Mode="0755">
 <INLINE><![CDATA[#!/bin/bash
-# Generate Alloy config fragments from /boot/config/plugins/alloy/alloy.cfg.
+# Generate Alloy config fragments from /boot/config/plugins/grafana-alloy/grafana-alloy.cfg.
 # Usage: genconfig.sh [outdir]   (default: /var/lib/alloy/conf)
 #
 # Contract for user fragments in custom/*.alloy: the generated config always
 # provides loki.write "default" and, when METRICS_URL is set,
 # prometheus.remote_write "default". Built-in components are all named
 # plugin_* so they never collide with names used in user fragments.
-. "${ALLOY_EMHTTP:-/usr/local/emhttp/plugins/alloy}/scripts/common.sh"
+. "${ALLOY_EMHTTP:-/usr/local/emhttp/plugins/grafana-alloy}/scripts/common.sh"
 
 genconfig() {
   local out=$1
@@ -822,12 +820,12 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
   genconfig "${1:-$CONF_DIR}"
 fi]]></INLINE>
 </FILE>
-<FILE Name="/usr/local/emhttp/plugins/alloy/scripts/install-binary.sh" Mode="0755">
+<FILE Name="/usr/local/emhttp/plugins/grafana-alloy/scripts/install-binary.sh" Mode="0755">
 <INLINE><![CDATA[#!/bin/bash
 # Install the pinned Alloy binary into /usr/local/bin (RAM) from the zip cached on flash.
 # Downloads (with retries) only when the cached zip is missing or fails its SHA256 check.
 # Never uses the GitHub API and never depends on "latest".
-. "${ALLOY_EMHTTP:-/usr/local/emhttp/plugins/alloy}/scripts/common.sh"
+. "${ALLOY_EMHTTP:-/usr/local/emhttp/plugins/grafana-alloy}/scripts/common.sh"
 
 ver=$(pinned_version); sha=$(pinned_sha256); base=$(pinned_urlbase)
 if [ -z "$ver" ] || [ -z "$sha" ] || [ -z "$base" ]; then echo "version.env is missing or incomplete: $VERSION_ENV"; exit 1; fi
@@ -868,11 +866,11 @@ mv -f "$BIN.new" "$BIN"
 for old in "$PKG_DIR"/alloy-*-linux-amd64.zip; do [ "$old" = "$zip" ] || rm -f "$old"; done
 echo "Alloy v$ver installed."]]></INLINE>
 </FILE>
-<FILE Name="/usr/local/emhttp/plugins/alloy/scripts/rc.alloy" Mode="0755">
+<FILE Name="/usr/local/emhttp/plugins/grafana-alloy/scripts/rc.grafana-alloy" Mode="0755">
 <INLINE><![CDATA[#!/bin/bash
-# /etc/rc.d/rc.alloy -- control script for the Grafana Alloy plugin.
-# Usage: rc.alloy {start [--wait-docker]|stop|restart|reload|status [--json]|validate|config|test}
-. "${ALLOY_EMHTTP:-/usr/local/emhttp/plugins/alloy}/scripts/common.sh"
+# /etc/rc.d/rc.grafana-alloy -- control script for the Grafana Alloy plugin.
+# Usage: rc.grafana-alloy {start [--wait-docker]|stop|restart|reload|status [--json]|validate|config|test}
+. "${ALLOY_EMHTTP:-/usr/local/emhttp/plugins/grafana-alloy}/scripts/common.sh"
 . "$EMHTTP/scripts/genconfig.sh"
 INSTALL_BIN="$EMHTTP/scripts/install-binary.sh"
 
@@ -1030,8 +1028,8 @@ case "$1" in
   *) echo "Usage: $0 {start [--wait-docker]|stop|restart|reload|status [--json]|validate|config|test}"; exit 1 ;;
 esac]]></INLINE>
 </FILE>
-<FILE Name="/etc/logrotate.d/alloy" Mode="0644">
-<INLINE><![CDATA[/var/log/alloy.log {
+<FILE Name="/etc/logrotate.d/grafana-alloy" Mode="0644">
+<INLINE><![CDATA[/var/log/grafana-alloy.log {
   size 5M
   rotate 2
   copytruncate
@@ -1039,18 +1037,18 @@ esac]]></INLINE>
   notifempty
 }]]></INLINE>
 </FILE>
-<FILE Name="/tmp/alloy-icon.b64">
+<FILE Name="/tmp/grafana-alloy-icon.b64">
 <INLINE><![CDATA[iVBORw0KGgoAAAANSUhEUgAAAfoAAAIACAYAAABq9K6rAAAABmJLR0QA/wD/AP+gvaeTAAAgAElEQVR4nOzdd3xkVfnH8c9z7mQbbUMTEFGKgAKC0vxJEykqUn+wKk1AFAQ2mQRWQBCN7UdxJZmEuoqsCKggIKgIKlIEAQFFmnTpTdhC2Za55/n9kQDLssmmzNznzszzfr18vdhs5pzvutl55t57znME5xqctjCWhFWB96aRlSWwCpEVEZqBZoHlgWUUlqXvfwVgYv/LxwHjBxi6F3h9kf+eozAvKLMQ5qgwG2U2MANlhgqvqPJyIfASwou8wUsyjd5q/dmdc/VPrAM4V20KwlGsUS6wblDWRlhLYK0IawisAbzHOuMSvAS8KPC0wrMoTys8kQj/IfAfOnlOQK1DOufyyQu9qytaZI00sLEoG6JsCHwYWI+Br7rrwTzgcYGHVXhY4aEE/g38W7qYZR3OOWfLC72rWdrC6mlgS4HNRNlMhY/Rd5vdve1ZgQcU7lG4J4n8i/k84I8DnGscXuhdTdBJJLyXjaKyLcJWKJ8AVrfOVaMWAPci3EXkrqDcwQrcKx2UrYM55yrPC73LLW3jQ1HZSWAHhW15ewGcq7w5qtwlwm0q/C0p8DeZykvWoZxzo+eF3uWGtrBsGthJlM8g7EzfQjln50GUmxVuSgrcIKfztHUg59zweaF3prTIGlHZQ2B3FbYFxlhncgN6FLhe4bqkwHXyI162DuScWzIv9C5z2s46MbIPsA+wqXUeNyJR4R8CfwxwLc38zZ/xO5dPXuhdJrSF1WPgC8B+wMes87iKmwVcq8rvkyb+4Ff7zuWHF3pXNXosy6Tz2CcIBypsBwTrTC4TqcKtolwZlCukh8esAznXyLzQu4rTIltHOBSYBCxlnceZuwe4LER+LT08YB3GuUbjhd5VhLYxMUYOQjgc+JB1HpdbD6BcEiK/kjN40DqMc43AC70bFS3ykQiTgf2BCdZ5XE25G+UXocAvfOuec9Xjhd4Nm3YQ0lnsjlIU+KR1HlfzosJNCD9LxnCZnMZr1oGcqyde6N2QaTvjY+QQoB1YxzqPq0tzEC6LkfML3dzgp/I5N3pe6N0S6RE0xzEcBbQCK1nncQ3jceC8kDJdzuA56zDO1Sov9G5Aegwrxl6ORjgKWNY6j2tYZYHfRWFaMpFrpYNoHci5WuKF3r2LHsUKMeEYhBZgaes8zi3kcZRzQxM/9aY8zg2NF3r3Fj2O5eI8jqbvGfwy1nmcG8Q84JdB6JEu/mEdxrk880Lv0IMZF5dlMsLxwArWeZwbDoWbEUrJs1whl5Ja53Eub7zQNzDtIKQz2F+E7+NHwrra9wTQHcbyE9+i59zbvNA3KG1huxg4HT9gxtWfWcC5QShJF89bh3HOmhf6BqNH8X5NmKrCPtZZnKuy+Sg/D3CadPOIdRjnrHihbxDazviYcizCccB46zzOZSgFLg1wspS4xzqMc1nzQt8Ayu3sJpESsKZ1FucMqQhXifB96eRO6zDOZcULfR3TImso9Cjsbp3FuTwR+L0EOrzgu0bghb4O6SSSuCqT6VtN7w1vnFs8FeV3EviWdHG3dRjnqsULfZ3RVjZM4TwRtrDO4lyNUIHLJfIt6eEB6zDOVZoX+jqhh9EUx/MN4ERgjHWeOvIa8AowQ5QZCLNVmAPMJfI6Qi8Awmx0oR7sQkBZrv9XBYRlgPGijENpjsJSAhPp+9/ywNgs/1BusVLgoiB8W7p4wjqMc5Xihb4OaDsbxMjPgE2ts9SYecBjIjyqfc1WnlDl6UR5HuEZZvOSTGdeFkF0CkuR8h6U96SRlQVWRVgVeJ/A6trX0OgD+AeCLMxHOCckfN/76bt64IW+hmkHIc5gCsJ38QIwmLkK94nyLwL3x5QHCoEHKfF0LZ13riBMZlUS1kqFdUT5oCjrqrAesC7+M1Bps4FTQqAkncy1DuPcSHmhr1HaxgfSyAUibGOdJWfKwH3Abar8PYE7WJ4HpYOydbBq0g4KzGTtVNhIlI0ENlTYBFjLOlsdeErhxKTERbX0wdC5N3mhr0HlNvYV5Wx46xlwI1ugyu0SuCEqfy30cqucxevWofJC25hYho8FZVNRttC+RZp+rsEIKNyRwNFS4mbrLM4Nhxf6GqLHskxcQA/KQdZZjP0buCYqfyyM4a8ylTesA9USncxqaWBLEbZRZSsRPgYUrHPVCoFLpczX5UyetM7i3FB4oa8R2sYmMfIrhHWtsxiYL3CDwlVBuNpXRFeWHsnS5YRPBOGTKmwvsBle+JdkLsJpQTjVn9+7vPNCXwPSIocDXcA46ywZmivwhwiXJeP4vZzKbOtAjUJbWDYNfFJgJ5SdG/TD5VA9ocrRhW6usA7i3EC80OeYHsaEOIFzUA60zpKRVOBPUbk4Gcdv/EzxfNB21oqRzwjsqrA9jfWBc0gErhGl1U/Jc3nkhT6ntJUPRuEyYCPrLBm4F2F6UC6SEi9ah3ED0ykslZbZSZTdgd2AFa0z5ch84NQwm5Oz6r/g3FB4oc+hcpHdBS6gvlfVvwH8MgSmSSd/tw7jhk8nkZRXZdsAeyP8L7CqdaaceDTCkU0l/mQdxDnwQp8rChKLnAR0UL9/Nw+hnBnGc4E/d68f2kFgNlvFlC8gTAJWts6UAxeHvu14fpfKmarXYlJzdApLaS8/U9jbOksVqMAfU6Wr0M213nSkvukkkvJq7BhgP2AvYBnrTIZmqPD1pIvz/efeWfFCnwNaZI0oXIWysXWWClsAXBQCP5JO7rcO47KnhzEhncBeQTlIYQcgWGeyIHCdBA6TTh63zuIajxd6Y9rCx2PgN8B7rLNU0BvAj0PkR9LDM9ZhXD7o0bwvphwEHEJjtuZ9A+XEsDw90rHQSYfOVZkXekPlNvYR5QJgvHWWCnkd4ayQMlV6+K91GJdPClJuY/ugHEbfrf2GOlZZ4ZYk4ctyOg9bZ3GNwQu9kbTI14FTqI9bmfOAc0ITJ8tUXrIO42qHTmHl2MshwOHAmtZ5MjQX4ZthIl1+de+qzQt9xnQSSVyNHuAI6ywVUAbOD5Hv+i16NxraQUhn87kQaVHYkQZ5b1K4OYkcLD08Zp3F1a+G+MeUF9rOeI1crLCndZbREuW3EjhOuvi3dRZXX7SFD8dAK3AgMME6TwZeB6aEEtN8Zb6rBi/0GdE2JqbKbwW2ts4ySndH5eimbq63DuLqmx7FCrGJr6FMBlaxzlNtAldLL4fKWbxgncXVFy/0GdA2Vo3KNcBHrLOMwssoJ4bnOU8uJbUO4xqHtjA2DXxJ4BhgPes8VfZfVb5a6OZK6yCufnihr7L+A0H+RO1uJ4rAtBA4UTqZYR3GNS7tIKSz+F9RvgF8zDpPlZ0b5nK0TGOOdRBX+7zQV1H/s8Y/AatZZxmhu0Lga9LJndZBnFtYbyufEeHEOngUNph/B2E/6eJu6yCutnmhrxJtY5Oo/BFYyTrLCLyOcFJ4lh6/Te/yrLeV7SXwbVG2s85SJfOBY0OJHl+o50bKC30VaDubxci1wPLWWYZL4FoRviZdPGGdxbmh6m1lexG+W69X+AJXSeAQf3zmRsILfYVpK5+IwtXU3hGzs1U4utDFT62DODdSvUU+LfB9gc2ss1TBU0HZV7r5m3UQV1u80FeQtrFVVP5AjZ3WJcqfpcCX5XSets7i3GgpSNrGXqJ8H/iQdZ4K6wW+EUqc7rfy3VB5oa+Q/iv5a6itIj8X5bjQzRn+puHqjU4iSVfjYIHvAO+1zlNJAr8R4RDpYpZ1Fpd/XugrQNvZon8L3bLWWYbh7hDZX3p4wDqIc9WkhzEhTqCIcjy19W90SR4Pwt6+Kt8tiRf6UdI2PhaV64CJ1lmGSIGeEDlWephvHca5rPQfoPMd4CtAwTpPhcxV4chCF9Otg7j88kI/CtrKhlG4AVjBOssQzVA4pFDiKusgzlnRdjZQ5XRVdrbOUkHnhkjRP7y7xfFCP0LazjoxchOwqnWWoVC4PSnzBTmTJ62zOJcH5XZ2k8jpwDrWWSpB4bYksI908qx1Fpcv9XAWeua0nff2P5OviSIPnJU0s60XeefeVujktyGyIfAN4A3rPKMl8PEYuVPb2Mo6i8sXv6IfJm1n+f4r+Q2sswzBXFUOL3Tzc+sgzuWZtrC6Bk5XmGSdpQIWAK1JiXOtg7h88EI/DDqFpdJe/izwcessSyQ8GVL2kh7+aR3FinZQ4BVWAVZPAysjrCjKKsCKQLMIzShLa99CyqWAMfRtj3xzoVaBt7dLvgaU+/97LjCPvvakcwRmIbyuymyEmSgzgJcVXkzgRSLP8xrPynTmZfMndyPV28LOIXAm9XE7/5wwl1aZRq91EGfLC/0Q6WE06XiuVPisdZYlUbgpKbC3/IiXrbNUmx7HcixgvTSyrgjroKytsKbAB+g7wzwxjriwl4GnBZ5U+A/CY1F5tBB4hGd40s8VyAc9mHFxIsf3b8cba51nNFS4MUnYpxHeC9zAvNAPgYLEIj8FDrbOMgQ/Ds1Mlg4WWAepJO2gwAzWT4VNRNhY4COqbED9NEKZDzwEPADcq3BfUuZfvq7CjhZZLxXOrYMDc/4TlN2lm/usgzgbXuiHIC3yPeCb1jmWIAW+npTotA5SCdrGB1LlEwJbKmwusAkw3jqXgZmi3KXCnSrckQi3+6rq7ChIWuQrAqdRO70yFudVVfYtdHO1dRCXPS/0S1Bu48uinGedYwnmqLJfoZsrrYOMlE5m/Rj4JMK2wLbUz5V6NTwF3IJwSxBuopP7vIVxdWkbq6pypsJe1llGIUU5JummZB3EZcsL/SB6i+wU4PdAk3WWQbwUYHcpcbt1kOHQFlZKE3YW+DTKjtTOVsU8elngJoXrQsKf5XQetg5Ur8qtfF6EM4CVrLOMwtmhmVbpeGtxqatzXugHoO1sECO3kO/jZh8Nkc9ID49ZBxkKbWHjGNhNld1E2Azv41AtTwDXqnBNsoA/y1m8bh2onmgLK2ngzFreiidwjYzl83Iar1lncdXnhX4xtIWVYuB2YE3rLIO4KzSxi0zlJesgA1EQ2vhEVPam75bnB4wjNaL5AjcoXBUiV0kPz1gHqhflIl8QOJPaaYH9TsK/Qsqu/jNR/7zQL0I7GJPO4M8ibGOdZSAC18tY9sjrp3FtZ7OYsi/CJOB91nncW1SVO0S4PAQulU4etw5U6/RIVtEmfqywq3WWEXo2wC5S4h7rIK56vNAvIi0yDfiqdY6BiHClzOKLeWu+okfzvhj5EsoBwPrWedySKdwp8MsQ+KWv5B+dcpGvCpwOLG2dZQRejYG9mzr5s3UQVx1e6BeSFmmFXK9IvTg0c1BeFtH03/3YMwQO1b4Fdf7MvTZFgeuj8vOkzGX+TH9ktJ110siFAltaZxmBBQqHFkpcaB3EVZ4X+n69bXwqKNeS33OqzwvNHCYdROsg2s5aUTkc5RBqe/Wxe7fXgV+HwE+lk79ah6k12kEhzuJbKCeQr66MQ6HAcUmJH1oHcZXlhZ6+5ixRuYO+Huj5I0wLEznCssgrSLnIjonSosLn8Kv3RvAgwo+DMF06mWEdppZoO9vEyIXAGtZZRqAzlDjGezPUj4Yv9NrO+P5tdB+1zjKAs0KJyVb/6LSFsWngAIF2auPEPld58+h7ln+mdHKndZhaoe0sr5Gf1GiTnQvDXL7sB+LUh4Yv9Gkb01EOss4xALMir8exXJzPkSit9B0O4xwKtwKlpJnL8rJWJO/SIpOBqdTYATkCV8tcJsk05lhncaPT0IU+LXI4cI51jgGcG0ockXWR1xZWikI7wlHAslnO7WrK0yjdQZkmPbxqHSbvtI2PReVX1Njxtwo3J8Ju0sUs6yxu5Bq20Gs7m8XIzeTxU7bwszCRL2f5TF5bWCkmHItyBH1nszs3FLOBcwJ0SokXrcPkmR7HcjqP8xT2ts4yTHeHJj6d5+ZcbnANWej1CJrjGO4ij53vhEvCs+yX1dnk/f9fTAFaqc09wC4f5qGcF4TTpMRT1mHyLG2jDeU08n2GxqIeCgk7yek8bR3EDV/DFXoF0SKXK+xpnWVRAldLM3tlcZZ8/yLEVuA4oLna87mGsQD4WRD+T7p4wjpMXmkbW0XlEmA16yzD8ESI7FgrZ2u4tzVcoc9rUxyFm5O5fLraC1+0g5DO4EARvg+sXs25XENbAJwfEn7gV4GLp0Xekwq/EmU76yzD8FwQdpQu/m0dxA1dQxV6bWXTKNxC/p7L3xsWsJ2czcxqTtLbxieDcjr53Uro6s884JxQ4AfyI162DpM32kEhzuSHQJt1lmF4KcBO3h+/djRModdjWSbO5x/kbdWr8GQo8wk5g+eqNYW28QFVptbgIiBXP14Ffhia6JSpvGEdJm/KRfYT+DEwwTrLEL0ShJ2li39YB3FL1jCFPi3yM+BL1jkW8UpI2VrO4MFqDK4HMy4ux7HA8cD4aszh3DA9p8JJyUSm56Gdc55oCx+NCVegvN86yxDNDPBpKXGHdRA3uIYo9OU29hXlYusci5jX/6zrlmoM3tvOjiFyFvDBaozv3CjdHSJt0sON1kHyRFtYKRUuy/Mx2YuYFeAzUuJ26yBuYHVf6LXIGhH+BUy0zrIQVdi3UOJXFR+4hZVi4HTggEqP7VylCVwqMMW35L1NOxgTZ3IGOT4uexGz+6/svdjnVF0Xeu0gpLP4S+5WtQonJF2cXOlhy60cKEInsEKlx3auiuYg/F9ImSo9zLcOkxdpkROA71Mb79OzQ2Bn6eTv1kHcu9XCD9CIpUW+DpxmnWMR05MSh1RyQJ3MappwrsKulRzXuYw9FIUjm7r4i3WQvCi38WVRziW/x2cvbFYI7OQHH+VP3RZ6bWXDKNxJjrbSKdycNLNDJRvilIscINCNN71x9UERLgwpx0gP/7UOkwfldnaTyC+pjRX5M0NkB+nhn9ZB3NvqstDrYTTF8dxOvvaLPxWa2LxS/aL1KFbQhHNU2KcS4zmXMy+rcnShm59bB8kDbeUTUfgtsLx1liF4JQS2l07utQ7i+gTrANUQx/NN8lXk3wjCHpUq8r1FdooF7vEi7+rYiiJcEItcrUfzPusw1qSbv4XINlATXQZXiJE/6WTWtw7i+tTdFb228NEYuJ38HBihqnyx0M0lox6ogzFxBicjtFOHf3fODeBVFY5Jujgv62Ob80ZbWD0GrgE2sM4yBM+GwLbSyePWQRpdXRUL7WBMnMXfUTa2zvIW4bSki+NGO4y2s07se063aQVSOVdzBK6WlK9Ws4tkLdB2lk8jVwlsZZ1lCP4TIttKD89YB2lkdXXrPs7ihDwVeVH+HJ7lhNGOU27l8zFyF17kXQNT2CUm3FMuMsk6iyXpZEYS2EngKussQ7BmDPxRW1jJOkgjq5srei3ykQh3kp9b9k+HyKajWTncf4diKkpLJYM5V/OEn4UxtMhpvGYdxUr/gTjnAIdaZxmCf4RxfEpOZbZ1kEZUF4VeJ5Gkq3GrwObWWfotCLDtaDpFaTvvTSOXCvxPJYM5V0ceDYH9G7lJi4LENk5BOdY6y5Io3JQEPiOdzLXO0mjq4tZ9XI22HBV5UKaMqsgX2TZG7vIi79yg1omRm9NWpmidXLQMl4AmXRyHjP4RYbUJbKspv9KOmmj+U1dq/h+HTmbNmHAfOWkmIXBZKI1821vaxhEoJfLzCMK53BO4Wsp8Sc7kFessVtI2jkLpJv8XcBeEEgc3+g6KLOX9B2KJNOFMclLkgSdE+MpIXqiH0ZQWOQflLLzIOzcsCrvEAv/QIltaZ7GSdHGmwiFAap1lCb4U23LXmryu1XShLxeZpPBZ6xz9ekNkX+li1nBfqO0sr+O5Fji8CrmcaxRrRLgpbeMo6yBWCiUuUOGLULk221WhTEnbONo6RqOo2Vv32sKyMfBvYDXrLP2+kZQ4Zbgv6t8f/ztgvSpkcq5RXRACX2vUhV/lIrsKXAqMs84yCFVh/0IXv7AOUu9q9oo+Br5HToq8wF9C8/BvRWmRrWPkNrzIO1dpX4qRvzZq+9xCid/FyB7AHOssgxBRpve28SnrIPWuJq/o+9vc3gEk1lmAGSGy8XA7P5Xb2EeUn5PvT9zO1boXg7C3dHGLdRALva1sH/oOw1nKOssgZvdvR77HOki9qrkregVJA2eQjyKPKkcMt8inRVpF+RVe5J2rtvdE5bpyK4dYB7HQ1M31IfBZyHVjoeUiXK0trG4dpF7V3BV9uZWDRJhunQMA5aKkmwOG/u1IbOUHCN+oZizn3GL9MDRzvHQQrYNkrf+Y2z8Ay1pnGcQ9IbKN9PCqdZB6U1OFXo9juTiPB4FVrLMAzwRho6GustdJJHE1zga+WuVczrkBCFwhczlApuX62XVVaBv/E5VryHGxF7hWmtlVOihbZ6knNXXrPs7jJPJR5DVGDh1yke9gTFyNi/Ai75wphb3ScVyvU1jZOkvWpItbQ+TTkN8rZoVPx1mcaZ2j3tTMFb0ezbox5V5gjHUWhGlJ19D2vGs74zVyqcLnqh3LOTdkjwXls9LNI9ZBstZ/G/8aYBnrLANSvp50M9U6Rr2omSt6LTOVPBR5eCqkfH0o36hTWEojv/Mi71zurB2FW7SdLayDZE26+VuAXYDXrbMMSDi13Moe1jHqRU0U+t4WdlZhN+sc9N2y/+pQFovokSyd9nK14ntEncuplWLkut4WdrYOkjUpcXOI7Ep+99kHES7UNjaxDlIPcl/odRJJCPzIOke/6U09/HFJ36THskzaxDUC22YRyjk3YkuHwG/LRSZZB8ma9HBjDOwBzLPOMoClo3KlHpmLdVk1LfeFPq7KocCG1jmA58MCjlnSN+kUlkrnc7XAVlmEcs6N2hiBX5TbRnYgVS1r6uTPquxNfnvjr5E2cbm2MNY6SC3LdaHXI1ka4TvWOQBUaJWzmTno90xhqbSX3wlsnVUu51xFJKJMS4u0WwfJWqGbq1XYF/K5pU3gf2JgmnWOWpbrQh8LHEMOttMJXFXo4teDfY+2M157uUrgkxnFcs5VlgCnp0WOtw6StUIXl/cfcZvXZkJfSotLvqPqFi+3hV6LvAdhinUO4DWJgx97qR2M0chlvvDOubpwctrKSdYhslYocSFwJKDWWQZwam+RT1uHqEW5LfQRvgksbZ0D4VuD9bLXSSQ6k4sVPptlLOdcFQnfTYt8yzpG1pIS56K5vaORBPiFtrOOdZBak8tCr+2sBRxmnQO4O0zkjIF+U0HiavxYYe8sQznnMvGdtMg3rUNkLenmNOAU6xwDaI6RK/TIHFwE1pBcFvoY+Q72zXE0CJMH67kci5wOjXkqlnMN4ntpkeOsQ2QtlDgBye0CuA21iZ9qDXV2tZa7Qq/tbATsZ50DmD7YGdZpGycCbRnmcc7ZOCUt0modIksCGp7lSIHLrLMsjsKk2Dq0DqUuj4U+8l3sc80KTQM/pyoXORTle1kGcs6Z6ioXOdQ6RJbkUlKJ7C/wF+ssiyX8X28rO1jHqAW5uvWh7WwWI3/HPlcxKdG9uN8ot7ObRC4HChlncs7ZShX2LZS41DpIlrSFZWPgBuCj1lkW478hYVM5naetg+SZ9ZXzO/RfzVsX+ftDM2ct7je0yJYS+SVe5J1rRInAhb1FdrIOkiXp4dXQyy7A49ZZFmOlNOUS7TBf05VruSn02sLH87BFLUL74hbgaSsfjPBbYIJBLOdcPowJcLkW2dw6SJbkLF4IymeA/1pnWZTAx+PM3JyHkkv5KfSBb1tnELiqqcSfFv26trBSFP4ArGQQyzmXL0tH+L228kHrIFmSbh4Jkd3J54l3k8utfN46RF7lotBrO1sofMY4xgJJ3r2KUw9mXBr4DbC2QSbnXD6tFIU/aJH3WAfJkvRwmyr7Aal1lkWJ8BM9mnWtc+RRPgp9moOmFMLZcjoPL/wlBYnLMV3gE1axnHO5tXaqXKWHNdbjvEI3V5LPrcXLxMgl2s546yB5Y17otY1NVNjVOMas0Pvu7XKxje8AXzDI45yrASJsoeO5UDvs30uzlJQ4A+i0zvEuysYx5jCXMfMfTo2ciPVKe+VkOZNXFv5Such+aA7uNDjnck1hrzgzty1jqyY0M0XgN9Y5FuPwctEv0BZmWmB1MuvHhPux/cDxVJjNejKdeW/lameLGLkRGGeYyzlXQ1T5cqGb861zZEkPY0I6nhsFNrPOsohXQ+Rj0sNj1kHywPSKPiYcZ51B4aR3FPnJrBYjV+BF3jk3DCKcra2NtZ5HpjEnEXaHgU/4NLJsGvil76/vY1Zk9WjeB+xvNX+/e5NmLnzzF3ow49KE3wCrGWZyztWmsVG4TNt5r3WQLEkXz/dvu3vDOsvCBDaLs/iBdY48MCv0MeVooMlqfgCFb0oH8c1fx4lMExqrEYZzrqJWSSOXaQtjrYNkSXr4pwpfgrffT3NBOaa3yKetY1gzKfR6BM3AVyzmfisD3F4ocdWbv05bKaIcaJnJOVf7BLaMgZJ1jqwVurgc4VvWORYhAabrFFa2DmLJpNDHMRwOLG0x95tUOfGt/25nG4QfWuZxztWVw8utHGQdImuhi/8DfmWdYxGraC/nNfL59ZkX+v5bWqZnO6twY1M318Fbi+8uwfgxgnOuvohwlrayoXWOLAlomMuXgX9YZ1mYwq6xja9Z57CSeaFPhf2AVbOed2GJ9t1e0sNoShN+Baximcc5V5cmROFSncJS1kGyJNOYE2Av4CXrLO+gTNXJrG8dw0LmhV7EtnWiwPVS4iaAOI5TBLa2zOOcq2vrxzJnWofImpR4KkQ+D/RaZ1nIhJhwoR7WeHdvMy30vW18CvhIlnMuSiLfASi3sSdCu2UW51wDUA4qFznAOkbWpIcbgSnWORaxaRyfuwWDVZdpoU+UYpbzLUqFG6WHG3Uya4ryUxp4cYZzLjsCZ2o7a1nnyFpSohve7lWSE8drCx+3DpGlzAqdtrNWjDyC5d79wE6F5bgpncktOWzZ6JyrYwp/S55jW7k0f0e8VpMexoQ4gb+hbGyd5S3Kw2EeH/xPt4YAACAASURBVJVpzLGOkoXMim5MOSrL+RalcFtTJ3+OMznFi7xzLmsCn4jv5XjrHFmTacwJKXsDs6yzvEVYN47nZOsYWcnkil4PY0IczzNAcxbzLTYD7IGQivJb/Ja9c87GghD5uPTwT+sgWSu3socIV5Cf998YlR2burneOki1ZXKFnY5nXwyLPHBfItzhz+Wdc8bGxMD0RjxspdDNlcBU6xwLCUE4T4+0bd6WhUwKvcARWcwzEIUfqnI+NHYbROdcLnwkzuKb1iEshGZOULjZOsdC1oxNnGodotqqXui1yJbAptWeZxBPibKy4gcbOOdyQjle29jEOkbWpINyEtkXeNk6y0KO6G1le+sQ1VT1Qh/F9moe+BPC94wzOOfcwpqi8hPtoGAdJGvSwzP9J92pdZZ+EoQf13MHw6oWem1jIsqkas6xBHOA7YBxhhmcc25xNo0zbXuLWCl08Qfy9bx+7djL961DVEtVC32MHAhMqOYcSzAOWMdwfuecG0yHFlnDOoSFMJcTVfm7dY6FtNZrI53q3roX2zPnMdy375xzQ7C0Ct3WISzINHoTZT/gNess/UIMnNd/wmpdqVoh7F+EZ9rX3jnn8k6VPcpFdrXOYUF6eEyVo6xzLOTDMeEb1iEqrWp7ytMi04CvVmt854y8ATwh8KTCiwIrqbIuwprQeKdiuYp5PMxmA5nOPOsgFtIiFwH7WefotyBEPio9PGAdpFKqUuj7O+E9DyxbjfGdqzIFnhDlPhUeUOHBJPIwwmMI4yN8VpSdFT4JTDTO6urHSUmpfheEDUbbmBiVf0E+1iso3Jw0s510EK2zVEJVCn25yAECP6/G2M5VwSP0LQq6Iyh3M4G75VRmAygI7WweI3sBuwEbmCZ19eyNEFlfenjGOogFbWG7GPgLeVlbpRyedDPNOkYlVKXQxyJ/VtihGmM7N0oRuAfhRo3cmIzhFpnKS4t+k7ayaRT2BSaRk6sM1wCEnyddfMk6hpW0yGnA161z9JsVYH0p8aJ1kNGqeKHXo3h/LPA4eflU5hy8APxB4dqkwHXyo8V35dJ23tu/JfRA4MOZJnSuTwzKFtLNXdZBLGgLY2PgTmBD6yz9Lk5K7G8dYrQqXujTIicAP6j0uM4N0/3AFSHwW5bjzoGetWkHIZ3FZ0PkcBV2AZJsYzr3TgLXhxKfss5hRVv4aAzcTk4Wt/afcHeddY7RqEah/zewfqXHdW4IHgR+EVIukTN4cLBv1ONYLs7nUPq29qyVTTznhkaFXfq7xzWktJWTEL5rnQMA5eGgfER6mG8dZaQqWuj7n2veWckxnVuClxEuCnCBdPGPJX2zFlkjQjtwKLBM9eM5NwLCv8JEPlYvq76HSzsoxJnchu2BaG8Tvpl01e6d6ooW+rRIJ9BWyTGdWwwVuD7COUkzV0oHC5b4glY+GIUTgP3JyS1B5wajwn6FLn5hncOKtrNRjNwJjLHOAswJwgbSxRPWQUaiYoVeJ5HE1XgaWLVSYzq3iNeA8wOcJSUeGsoLdDJrxoRvAQdA450U5mqY8nBYng2kg7J1FCtpkW8B37HOASDwm1BiL+scI1GxlfHl97IdXuRddTwDTAmR1ZMSxaEUeT2SVdIiZ8WEB4GD8SLvao2wbjqLA6xjWArNnALca50DQGHP3lY+Y51jJCp2Re8tb10VPKTCKclELh7K7Xl4qyvj0cBxwNLVjedc1T0Wmlm/ka/qtZ0tYuRv5GFHTN9dlo2G+n6UFxW5otcOxgB7V2Is5+gr8AeE59ig0MX0of6jKrfy+TieB4Hv4UXe1Ye105m56QFvQjr5O9BjnQMAYd04k3brGMNVkSv6chufE+V3lRjLNbSnVPhOMpELhnMFo5NZXxPOVBp377Graw+GZjZo1BX4AHokS8cx3IfyfusswGshZX05g+esgwxVRa7opa9NqHMjNQs4NsxmvUIXPx1qkdcWxqZtfDcm/MuLvKtj66cza3MRWKXIWbyuymTrHP2WiUltbbUb9RW9djAmzuRF/BQvN3wpMC2UOUnO5JXhvFBb+HgM/BT4UHWiOZcfCncWSmxuncNaLPJrzcdj4hgCW0pnbfSNGfUVfTqDHfEi74ZJ4eYQ2TQpceRwiry2MDYtcnIM3IwXedcgBDbrbeOT1jmsSaBI3zZbayGNdGqVDoartFEXehH2qUQQ1zBmqPLlpMS20sO/hvNCbWXDmHA7cDx5WIHrXIYSZYp1BmvSybMIHdY5AAS2Tltr47H1qAq9dlAAdq9QFlf/fhma+FChm/MFdDgvTIscGYU7UDauVjjn8kxhF53s54iEiXQD91nnABDhFD2YcdY5lmRUhb48i62BFSqUxdWvF1TZMymx7+LOfh+MHsdyschlwJmQ/39QzlWRxIRW6xDWpINyiExmmBcLVbJmXDb/fyejKvQB9qxUEFefRPl1KLNhoZsrh/tabWejOI87Ff63Gtmcq0EH6nEsZx3CmvRwI+TkHADhBD2GFa1jDGZ0z+iVPSqUw9Wf11Q5OHQzabgr6gHKrXwxRm4F1qlCNudq1dJxHgdZh8iDEDgWeN06B7BcTPmWdYjBjLjQaxubAB+oXBRXR/4ZlE0L3fxsuC/UDkJa5GQRLgaWqkI252rdEbWy2rua+hfmnWKdAwDlcG3P70XJiAt9VF+E5xbrnBD5H+nmkeG+UKewlM7kMvpW1Tf8G5lzA1i/3Opb7QCCcDrCk9Y5gDFR89tEZ+RX9LBrJYO4mjdHlS8lJY6QHuYP98V6JKukvdygvu7DuSUK4geIAUgnczVyvHUOAJRJ2s5m1jEWZ0SFXo9kFSGffyBn4j9B2KrQzc9H8mI9mnVjE7f4z5RzQ7aXtrO8dYg8SLr5lcJt1jkA0ZiTRwmLGFGhT8ewC35r1QEKN4UCW0gXd4/o9UU2jyk3A2tVOJpz9WxcjI19qt2bBDSRfDQTUtiht50drXMsqjCSFwVllzxsYHTmzk+a+dpIz2bWFraL8FtgmQrnqgXzEB4S5XGFJ1CeVOGFJPICBV4GZjGPOZzNrMU1F9LDmMBYlkKYiLJCGlhRlNUIrAZ8QCNribAesHLmfzKXlYOBM6xD5IF0cUsscnketuJK5P8UrhtuU7BqGvZVuXZQiDN5GXwvZwNThJOSrpEvPukt8ukAVwDjK5grr2YK3KbCnQp3J8I9LMfjWRw7qkfQzBg2isrGBDZF2QJYH78jVxdCYEPp5H7rHHmgRdaLfR3zRnQBW9Esyv8WurnCOsebhl/o29kmRm6qRhhXE3pV+epIts69qdzGZ0W5AhhbwVx5MlPgLwp/CZEb6OHfefp0r0fQnI5hK1G2J7ADykfwwl+blJOTbk6wjpEXaZFzgMOtcwD3h2Y+ksWH+aEY9j/utJXvI5xYjTAu9+aoMqnQzdUjHaD/Sv431Fs7W+VhhCsC/I7nuFUuJbWONFTaxqopfC4oeyjsSL393dS3J0KJtfL0QdKSTma1mPAIMME8C+xfKHGxdQ4YQaEvF7nDV0c3pNkBdpUSN490gN42PhmUq6mf2/VPoVwUhF9KiXusw1SCtrBsGtg9wL4KO5OD26BucEHZSrr5m3WOvEjbOBXlWOscKA+H5dlAOihbRxlWoddjWDGWeZEKHG/rasqMoOws3dw10gG0yOYRrqP2F97NBy6LwnmFidyQl1tz1aBHskps4kCUryCsa53HDUAoJV20WcfICz2KFWKBx8jBOjJVDh7NY85KGVahLxf5gsAvqxXG5dLLIbLjcM+OX5hOZv2Y8FfI98EPS/Aswpkh5SfSw3+tw2RJQcpFdkygVWEX/IN+3jwTSqzht+/flrbRgfJt6xzAY6GZ9a2v6of1D1Zgp2oFcbk0+iLfxqqxwDXUbpF/QOGgMJc1ky5ObrQiD337lJtK/CmU2C3Ah1F+AiPbUumqYnVa2NI6RJ6EsXQCM61zAGunMzjQOsRwP5nvUJUULo9mBGGnURX5KSwVld+ivL+SwTJyn8I+oZmNCiUukGn0WgfKAynxUNLNV0PCOsBZeMHPhZiwl3WGPJFTmY3SaZ0DQIQTtcN2rcuQC722sDZ+Wl2jeC3AZ0ba7Q76TqHTXi4GNq1griw8oXBgaGbjQonL6vkZ/GjI6TydlDgq9DXluQD8/ydTfmT4u4TxdJOfq/r9LQMMudCnCdtXM4jLjbkhspuUuGM0g8RZnKzU1AmHr6EcFyLrF0pc6AV+aKSLJ5ISBwVhU4UbrPM0sPX0aF8wuTA5ldkI3dY5AARO0EkkVvMPudBL9GMRG0BZ4YvSw42jGqTIfihfr1SoKlPgwiCsl3Rz2khO3nMgXdxdKLG9Kl8AnrXO04hi9BNFFxX6Cv1r1jkQ1k1XZZLV9EN/Ri9e6OudCkcUSlw1qjFa2Fjgx9RGp7XHorJTUuJA6eJ56zD1oNDNJWEsH0LowW/nZ0qUXawz5I10MgPhbOscACKcoEbvi0OaVNtZJ0YeqXYYZ+q7SWl021H0OJaL87gTWKdCmaolIvSEOZwg05hjHaZeaRtbReV84IPWWRrE/NDECjKVN6yD5El/P4j/kIOOjwp7jPZiaiSGdEWfRrardhBn6sJQomO0g+hcfkL+i/wzUdkx6aLNi3x1SRe3hCY+CpyD7/HOwth0gb9XL0rO4gWwb1rT7xsWkw6p0IuwTbWDOBsKN4fIV0bbbCNt4wgV9qlUrmoQuCIENm7q5nrrLI1CpvJGUuIIVfYCZljnqXci+TsLPQ9CYCrYnz8h8PHetuwfgw/tGb16oa9LwpNJ5H9HuwBN29kA5UeVilUFvQjtUmJv6fRiY6HQzZUBPqrK362z1DnvdbIY0smj0neYlrlEOT7rOZdY6HUyqwFrZZDFZWtOgD1H2+lNWxgblYvI70E1LwbYMemiy1uE2pISTyXKtgjTrLPUsY30mJrtQllVIvm4GFHYWdvYJMs5l1jo0wKfyCKIy5YKXxlNQ5w3ReHbKBtXIlMV3B0SNpcSN1kHcX2kh/lJF4cjTAb7U73qkKQp21qHyCPp4laF26xzABIz3n68xEIvylZZBHEZEkqFLn4x2mG0nc2QfO6XF7gm9LKNnM7T1lncuyVdnBlhV+BV6yz1RvxR68By0hYX+LwWWSOryZZ86x7+J4sgLhsKt4Y5oy/O2sGYGDmffJ5XfrHMZXc5i9etg7iBNZW4NgjbgfcwqCSFra0z5FWyPJdDLj78F6JSzGqyQQu9tjBWyPZZgquqGQl8sRIHtMSZHA9sWIFMlXZGaOZAP4SmNkgXd4fA1sB/rLPUC4FNdApLWefII+mgnJcGOghf0RaWzWKqJV3RfxQYm0UQV3WqypelxFOjHqiVD2K0H3QJTklKtHif+toinTweAtsAD1lnqRMF5rOZdYi8Cik/gVy0ul42Bg7NYqJBC31M+HgWIVwmzix0c2UlBtLAGeSgy9Q7KD9ISrn88OGGQDp5NgjbAw9aZ6kHUfx8+oH07zS61DpHv5YsDrsZ/Ipe/YelTtwfAsdWYqByK3upsnMlxqoYYWrSzTetY7jRkS6eDyk7AI9aZ6l1AptbZ8izIJxjnaHfmul7q3/E8JJu3fsPS+1bEIQDpJO5ox1IWxgrwtRKhKoY5SehqzIfYpw9OYPnQpkdgWess9QyFb91Pxjp4hbgXusc/VqrPcGAhV7bWR5vlFMPvleJ/fIAMdBGjn4mBK4Kz/M1b4RTX+RMngyBz+Atc0fj/XoEzdYhck35sXUEAFG205bq9iIZsNCXI5tSG0eNugEo3BmaOaUiY/V128rNM3CFO2Uu+8ql9v2rXeVJJ/eHwJ7kY9FULZLy2Nw2ssqF0MuFwDzrHACxr4FU1QxY6ANsWs2JXdXNT5RDpKMy3cdimROB5SoxVgU8m6Ts4afP1Tfp5K8KX8Hv2IxIiF7oByNnMxPlMuscAAj7VfMOzICFXtQLfU1TTpZu7qvIUH0dnI6oxFgVMD/A3nIGz1kHcdVXKHEhcKp1jpokbGQdIe9i4KfWGfpNiGM5pFqDD/yMXrxRTg27LyzPyZUaLMIJ5KWfgtIqJW63juGyE5o5UeAa6xy1RmED6wx5V5jIDcATxjH6KF/TKj0uX2yh7+/Ws3Y1JnRVp0H4mnSwoCKD9V3NV+2T5rAoFyXdfvJZo5EOogT2R3jSOkstEVjfOkPeSQcR4efWOfp9sNzCTtUYePFX9AU2xhfi1Sbl/P6tIxUR4ThgTKXGG4VHwrjcPD5wGZNOZgTlC+CtjYdhoh7JKtYh8i4IF5CTdSBJ4GvVGHexhT6mftu+Rs0IyvGVGqz/TeLLlRpvFMohcICcxmvWQZwdKXE76o2RhqM8xq/ql0Q6eTQnx9eisJtOZrVKjzvQM/qPVHoil4mT+ts7VkRsooU8tLoVfiCd/N06hrMXlmeqwg3WOWqFwDrWGWqBwMXWGfoVYqHyj0oX/4zeV2vWonvCc5xbqcH6T7+qym2kYbonzOEH1iFcPkgHMREOAb+7MxQS89PgKs9CE5dAZbYij5pyqHYs+Qj54XjXYNpBEF+tWXOi0F7J5jFxAQcCy1dqvBFKA3zFj5x1C5MunkA4zjpHTRA+YB2hFshUXhLhL9Y5+q1Zns2nKjnguz81zOYDwNKVnMRVl8Dvmroq90OqIFS5U9MQg5wjJe6wjuHyJ0zkXIWbrXPkneKFfqiicol1hjeFyFcqOt6iX0gjH67kBK7qUgmVW4AHUG5jO+zv6rwUejnJOIPLKekg9q9Q9rs9gxBYwzpDrUgCV5Cfn6c9+8+bqYh3FXpRL/Q1Zrp0cn8lBwzK4ZUcbyQUTpCzmWmdw+WXdHI/Qsk6R86toh0UrEPUAulkhpCb2/djY2S/Sg327lv3wocqNbirurkh0lHJAfs/Re5VyTFH4J7kOaYbZ3A1IKR8D3jROkeOJbzie+mHSpXLrTMspGKr79+9GM+7KdUO5Wzpqey53f2fIk3b3UY41k+lc0MhPbwKfNs6R64FVrWOUCuCcCUQrXP0+5i2V2YH3Ltv3eNX9DXijTCm8od9KHyp0mMOc/6bmkpca5nB1ZbQzHnAQ9Y58ioNfkU/VFLiRYVbrXO8KWpl3o/fUei1jVXJz1GkbnBnyVRequSAejTrCmxeyTGHK4l8y3J+V3ukg7Kq/9wMKGVF6wi1RJSrrDO8RdlPJ5GMdph3XtGnrDvaAV0m5oQmplZ60JjyxUqPORwKN0gPN1pmcLUpWZ5fA/dY58gjES/0wxGU31lnWMhq5VXYYbSDvKPQpwkfHO2ALhPTKn013+8LVRhzyDRW7mhd11ikg6jqHRQHYN34qqZIDw8Aj1vneFNIOGDUYyz8C8ELfQ1YEELlr+a1jQ+B6dbKu5t6+KPh/K7GJc9zGfCIdY4carYOUHOE31tHeIuypx7GhNEM8c5Cr17oa8BF0smzlR40wp6VHnM41PdDu1GSS0kROq1z5NCy1gFqjcIfrDMsZJl0PLuNZoB3Lsbzk47yTkOs/NU8gOrofpBG6eVkFr80nN/ViVDgAvBGSwsTL/TDlgg3APOsc7wpMLr1U4tur1tzNIO56hL4Q//zo4rSKawssGWlxx2G82R6fv5RudolU3kD5XzrHHkSxc8uGS7pZK5ofs5SUPistjFxpK9/q9DrFFbGD7PJtRS6qjJumZ0Y4MjiDGgI/MRobleHQoFzAbXOkRvKUtYRapHCn6wzLGRsGtljpC9++82916/mc+7+Qok/V2NgUXauxrhDofBX6eRRq/ld/ZHTeVjxbZpvEhhnnaEWBbjOOsPCgjBpxK998z9S9UKfcz1ShasUBQF2rPS4w3CB4dyuXqmflfAWZYx1hJq0PP8EZljHeJPCTiO9ff9WoRfxc4tzbHbo5aKqjDyZ9YDVqjL2ks1PhMuM5nZ1LBnH5cAc6xy5IDRZR6hF0kGUfN0ZGpMqu4/khQs/l31fhcK4ShMukLN4vRpDpwnbVGPcoRC4VrqYZTW/q19yGq+JcrV1jpzwY2pHSDVXhZ4Ae4/wdX0E1qhcHFdJITKtWmOLsFW1xl6SmK8jIV2diXCpdYacsFpoW/NCyFehV9hZjxz+ovm3V917oc8lhdukm/uqNkHkf6o29uDKScJvjeZ2DSAZxx+A+dY5XA17lnuB2dYxFjIubeKzw32R37rPv6ptPdN2lkdsuiEq3Cad+Vno4uqPnMZrAjdY58gB32o4QnIpqcBt1jkWJiPoYhoAdApL4f2Q8+iNZCyXVGvwcmRT+lbdZ06EayzmdY1FNVetTK1E6wC1TJVbrDMsYhc9bHgLLPuu6BeYrbp2g7tCTuO1ag0eYNNqjb3EuYVrreZ2jSNorpqeWClbB6hlMeFW6wyLmFgex7bDeUFfoVcv9HkUIz+v8hQbV3n8gcziGf5pNLdrJD38G3jBOoYxX6cwCoUyfydnd0VCGN7ZJAEgTbzQ59ALhReq3pnpI1Uef7FE+atcSmoxt2ss/U2mcrVy2oCfIzEK0sOrwL+tc7zDMA8hCwDiV/R5dEk1i2H/Mx6rhXi5OSzCNYS/WQewpN44qBLusA6wiLW0jQ8N9Zv7bt0Lq1QtjhuRUO09wGNYG2w6ZgXldot5XWMKNPbPW/BCP3rCndYRFhUjnxvq9775jN4Lfb48Q3N1r0LShHWrOf5gU5Nyl9HcrhHN5l9Ar3UMQ1Vb0NsoQg7fs0SGvp++79Y9vKd6cdwI/Fo6qrv4Q2Dtao4/iIeq1c7XucWR6cwjb89YM6T5avhSm+ZzD+RrXZHC1nosywzle/v20QsrVzeSG44QMmgNK2anFd5jNK9rZMq91hEMeaEfJZnGHOBh6xyLGJPOZ/uhfOObt+5XqmocNxwv8Uz1Fw8Znm1wv9G8rpEJD1hHMKPegbJC7rYOsCiBTw/l+95sgbtiFbO44fl9FlvPVFm92nMsdt4GvoXq7KjwoHUGM8Ir1hHqRB7vRu48lG8K/ff4x1Q5jBsiFX6X0VTvzWied0gij1rM6xpbkvKYdQYrKrxknaEeKFU8XGzk1tHJS34MG1jAClmkcUOyIBlT/Zad2kHA6i5OA7/hOlP/sQ5gJVEv9JWQhHw+/kkL7LCk7wnA8hlkcUMg8Ndq9rZ/y39pBgpVn+fdXvEV985Cf3ezV61zmEgavgVwZSzHE+SwJ4HoEAp9WbzQ54WS0UEvYrT4UnjGZF7n+jxnHcBEgeetI9SD/i3PD1nnWIztdQmnkAZRJmaVxg0uSEYnbYnN37log77RulxQGvIW9qxM7hI2jjwu6nwP7Xx4sG8I4IU+J/5LF//KYqJyYLks5lmULwpylgINufr8aesAdUVzeUVPVD452O8HUZs3fbcI4fr+k7YymIqls5jnXZSXTeZ1DlBlpnWGrAk8ZZ2hnqjwiHWGAQx6Pn0Als0oiBuMZnqU5vgM51rYLKN5nQNpvMV4qjxhnaGeJOR015Cy7WDP6b3Q50SI3JDhdGMznOtt6s8KnSFlrnWEzElOC1OtijxuHWEAq3D0wMeOB9ToNq5b2H/pya5jnIhNgySV/G1NcQ0ksMA6QtY0eIOqSpIe/gv53CKcRrYe6PcC4oXemsAtWT2fByCa7KEHbbw3WpcjMV+nj2UhkXwuHqtxT1gHWByJbDXQ7wVRlsoyjHs3pfqH2OSCNN4brcsRyfDDdD4sYNnc3mquWQJPWmdYLBmk0CNe6K0FuDXTCe3e8KLRvM7B24d4NYqHpYOydYh6o/ndybCuti++AV6IeKE3VmYu/8h4zt6M5+sjg3dvcq7KbBah2vEjoasjrx0+JVW2XNxvBLHbauX63CfTsl2kpsq8LOd7S/RTEp2pxnqvE+61jlCPNL+FHmGAQo8yLusw7h3uMJhzvsGciDTYG63LmwnWAbKkmk2nzUajIb+tvEXZYnFfD4gXelOa+W17SHgj8zn7+GMiZ6mh2n0ngX9aZ6hHBfJ7SJDC5ov7eqDxnlvlSlDuznrOpGzUIUxYxmRe5wBRVrDOkKEXpJNnrUPUpQW5PvZ3RW3jA4t+0Qu9rchYg+doCbMznxMg+pHIzo4KK1tnyIrAndYZ6taZzMBqQfMQpLDZol8LYNQ8xQE8JlMNbqMrMzKfE0BY0WRe5/qsYh0gKwq3W2eoV/3NzXJ7QJdEPrbo17zQGxK4z2TiJpvjOhXeYzGvc3ow44CVrHNkJQZus85Q53J75LEIH130a17oDanygMW8/XcRMj9gRmD1rOd0DoDlWYNBTveqM2mhzN+tQ9QzlfwWeoVNFv1aABKDLA5QsSn0/SwWlLxPOxquO5nLgXKZtawzZOhu6Wm8I3mzFKwefw7NKnrkOx9TBRrnU27uJMKDVnMrJityxzKbVQ3mdQ0uMPARnnXoJusA9U6VmdYZBlNuYuOFf+1XV3aUMTxiNbkY9Wsua0O94bq8ED5sHSErCjdYZ2gAs6wDDCYoG73j11ZBHC/Iadk/J3+L8B+LaUNkfYt5XWNTZQPrDBkpJ+O40TpE3ROjLcpDFdjwnb90JhTb4yNVjeYPjXNl5fJBQUTeeSuzXincIafmvAjVA+F16wiDUi/0uSDYXFG/KVEe/f/27jw8rrJ64Pj3vHdSaNlaoEAB2TdRFAURFRQUUNwFioIi4FJlSSYBBDd+RnFBKU0mhVKq4oIsUlREVkUEBUQ2EVGRHQtl78ZS2sx9z++PBEqhSzKZmXPv3PN5Hp9HIJ37rdKc3O19LY6rWoxvuC5DOtgKWNM6oxlE+L11QyHEjA962E5f9vydD3o7D5oePbF5EFBgR3/y3jVTKsve0asVBbjSuqEINJjtFzJUq3EUm7z4FwGIhjGFpcaDXnqYg83qTmsyj20NjusKSuBt1g1N8hSP+PvzTRGbu7V4LaqlJc9DBSA1bCmsLOxprMp/LI6bFucbr8uG3awDmuQymenfz5tBJfuDPrDkhMoHvZFSsB/0IjZL8Iqyu8VxXfHosawLSz+Y1KoULrZuKIpS5AXrhiFYatBXDUOKe45fLQAAIABJREFUzH5PYzHYOW/guHuaHNcVTlrlPRTjWaSFSRtXWEcUyCLrgJWRly0SFcjwdnst7IXBe+SmQsrfTQ6sbKplv0/vGk/gfdYNzSDC7012wiwqyf7cVNjqxf8eyMFPJi3oSesAAEr8A6MrOlH4gMVxXXEMvt3xfuuOZojKhdYNhaK5uBK+iXYzCiAgPugNPGEdACA9LASby/cKH7Y4riuQebwNWM86owkWJtHvzzeV5OLZtoT5A6/YBTQXDxW0FMnIoB/0V4uDirKbHleIb8LOSIzsZ93QDAKX+G51Tab5eC29GtkcBs7ofdA3mZKdvYxVuMHo0Emssr/RsV2L024CwkTrjmaI8AvrhsJJUOuEoRDYDCCostC4pYjMH8R7UaL8xerYqhxsdWzX4uayG/Aa64wmeCJZyOXWEYVTzcmgVzYFCAF/UrPpJDt7GUuF/4HNuvcC79B2trQ4tmttET5t3dAk58qM7D8B3nIkJ69shiX36DO/wk8LytZexsLVVkeOgcOMju1alB7J6sCB1h3NEAJnWTcUUonEOmEoVAeuagXN+nZ7LUjVcB/6ZVD4g+HhD9duSobHdy0mHcUngDWsOxpNlZukx2jRq6LTfAx6gY1h4IzeL903X6aekE0W8UfsVkjcKJ3LR4yO7VqQKEdaNzRF4EzrhMKS3JycbAQDC+ZkaugUQsauosgZzFXherMApWx2bNdStIvdgTdZdzTBnEQ4zzqisJQ264QhGq2djPVBbyBJs/dchCi/Mzu2sLt2sYvV8V3r0Mgx1g1NIZw1uOCVs5AOrDiXC1U2CIgP+qYrZe8PaAj8xvL4Gjne8vgu/7TMtgVZcTENcLp1RJFVYRXrhqGqltggqDDfOqRwMrjFofRwPxhtcgMofEzb2d7q+C7/ovAVCrBTncBF0suD1h1FJsJo64ahEmV8IGuvehVBymLrhOW4wPDYIQZONDy+yzHtYGuUT1p3NIMIPdYNhRcYY50wVALjg/qgb762bO58FITzwXTFpwO1ix0Mj+9yKsI3IDdPQtdM4XrpNXxw1g3Q/Ax6YN1QSrOz7nphZHSLQ+nlQVWuM0wIGvmu4fFdDmknOyIcZN3RFML3rBMciLK6dcOQCesGMrTBSmGEDG9xKPzM8vAKH+zvYE/LBpcvGjmFAtybB25PernMOsIBIUeDXhkXKPmgb7r+7G6IkKzCBWD7nn8QpujEfKw85WxVy3xYhb2sO5pBlW+J7a019yLNz8qLAuPC4LuYvjpeM4Xsnn3ID3gG5XzjjB3jhnzBuMFlnHYxWmCKdUeT3J70cZF1hHvJWtYBQxUZWDAH4EnTkqLJ+M5HAaZbNwDf0TLrW0e47IqRr0Ixdj9U+IafzWfKWOuAoRJYMwCo8oR1TKFkfJ1k6eNWhRuNM8ZGqBg3uIzSDl4PxVhkSeGGUoWLrTvcEgLjrBuGYY0AEMQHfVPlY53kqdYBwMerHXzMOsJli04kSYUfQY6WIR2BJPBl6wa3tAhrWzcMw+ovntE/Zl1SMJlfPjFZyExglnWHCGfocaxn3eGyI27ICQJvte5oBhF+Kz38xbrDLU1gHeuGYVj9xXvFj5tmFE3KqtYJKyMz6IdMrMC1vvbzU+3O9nMNrjm0kzczsDhOEfRLKMbtiRzK06BfdeCbpzDbOKRQqkk+VlUK/fyQDKyzoLBvnOuXL4tOj2O1qJxDQS7ZA6fLFO62jnBL00m0AWtadwzHwKV7H/RNJcJq1g1DIdN4Fs3MA3Hf6i/zXusIZydWOQPYzrqjSZ4Mi/mWdYRbhlVYHxDrjOEIAIkP+ubK0fKJYTR9wFzrDiAJcL4eXZhv9O5l0jJfQDnEuqNZVDlBzsjEnzv3SiU2sE4Yrhfvez5iWlEwkqd3ML/PfGCydcegsTHhEn84r1i0g7cDfdYdzaJwXdLHT6073LKlKRtZNwzXwKBfi8chmxuttCTNz6pKAKGNCvCodcegLdN+LtUj83NVxNVOy2wShV9RnPvyi5PIF3xxnOwS4TXWDcMVAKSbKtn5Rt76JFeLLSCTeQ7Nzv1CgZ21jV9rd2G++ReStrNmhN9B/i6VjsDJMpV/W0e4FRA2tU4YrpdeWVJ4yDKkUGKuFlsAIKzNjyA734AU9ta5nOub37QmnUSbJswE3mDd0kT/CuP4jnWEWzFRNrduGK6XBr3A/yxDikQC460bhku6qUY4xrrj5RT2jxtylr9j31q0mxBH81NV9rFuaaJqCBwm3Sy2DnErpjncX2HJN0j1M/pmiZrPh8naKlwpZG7N7U/HOZypOXvdxS2bgsS5nAYcbN3SVML3pIdbrDPcig1+n9nKumO4lly6Fx6wDCkSIb+7sklKJ/C8dcdShM/FDmb4mX3+xTKnAkdYdzSTwi3heU6y7nBDcAwbQ/4eBF4y6JX7LUMKZkJez0DlNB6A7DyY9xLhc3EeZ/k9+3xSkLSTXqDLuqXJnksSPjm45LTLuGrK9tYNtXhp0JeiD/omGs1R+Xsg70VhHKcCt1t3vIpyqG7Ief40fr5oNyGWmYZStm5pNoWyL3ObH0HZwbqhFksuda7LLPCfKpumLX/vYr5IuqmGyGfI4L8vChN1LhfrcflYZrjotJtRcS5nA1+0bjFwXqnCj60j3DCEfL4FsuSp+4F36f2BvCZJlU2sG0ZCpvJ3hO9adyyLwnvTxVyt7fl7u6FItJ01dS6XUbQH7wbcFVbhC9YRbpiUHa0TarHUw0sC91qFFE0e38V8pfA831G42bpjWUTYJQZu0GPYxrrFvZoezeYxcL3Ce6xbDDwbIvvLD3jGOsQNnXYxGnitdUctlhr0it8rahphC+uEkZIZ9CcJnwKes25Zjq1iyl/7O9jTOsQtoe28KybcBLzeusWAqnC4r36XQylvAkrWGbVY+nUk8UHfLJLDRReWRaZwN5qthXReYe0gXJmW/TJpFqSddMbAH4B1rVtMKN8t9XKhdYYbvii81bqhRi8sNeij8F+rkqJR2Na6oV6SPmYI/Ma6YwXagOlpmenazirWMUWkJ7BWLHMhSg8D/38UjsBvwtr8n3WHq43A26wbavTsUoO+5IO+mTZrpdfAJPA5YJZ1x0p8IQ1cq+V8PwiZN9rB2+ML/F1hf+sWQ7dKG4dIN9E6xNVGYTfrhho9s/Sl+yk8DP6ASJOUmM/W1hH1Ij3MCcJBZPCVu5cTeGuE26pdfMi6pdVpN6PSDr4bhT9D/h8+HYH/BeFDMjmzz7K4ldAOtgYmWHfURFjwyqfuVeEuq56iSVNeZ91QT9LL9Qhftu4YgnUk8tu0TMUv5TeGdrFLnMutCF+BQq9WOCcI75Ne3wY8zyL5faBXYd6r1gYX+JdFTBFJaL2njkMvPQgXWHcMgQAdMXCbdrG7dUyr0HbWTMtUYuQGivlU/cs9H5QPSS//sQ5xIyT5HfRBmfvqTUDUB32zSAvutS2gocRngDusW4Zo+xi5Ni1ztnaxkXVMXilItYNDY+C/QAfFPosHWByV/aWPG6xD3MgMbpa1l3VHrVSZ86pBr8EHfbOo8ibrhkaQyTwXUj4KPGndMkQCfCpG7k7LfFOPZw3roDzp72SPtMzfRPgpsIF1Twb0q/KJtj6usA5xdTCXncjz66BhGYM+SfmnRUtBbaLH5vhfoBWQ03ggwH7AIuuWYRgD/F9cxL1pma7BlbDccmgHO8UylwXlTwJvse7JiKoqnyr1Zfp1UzcMUfiAdcOIRJ589T36qTwMzDHIKaRqPztbNzSKVLhOhcMBtW4ZpvWAKTFyf1rmWD/DX5p28rZY5ndRuFlhX+ueDOlXOLjUl4tnVNwQqeZ70GvgiVffowc0P/dXcy+0+JlQqZfzUI637qjRBsDkuIiH0jLf03Y2tg6yot2EagcfqZa5Nio3KHyQgVsebsAiFQ4sVZhpHeLqR9vZWGAn644RenyZg16EfzS7pKhE2NW6odGSPiYjTLbuGIFxwJdj4P7Ywcz+LvYafECn5elxrJeW+VKcyz0iXCTwTuumDHouRj5c6uUi6xBXXzHwUXL+A20Cjy7zN1Dt5DBRftLsoIKaE8YxvtVXzFKQ2MGPED5j3VIn9yOcHSLnSB/3WMfUk7azSpqwb1AOVfgABV2ydojmhMgHZCo3Woe4+quW+ZPAHtYdIxEi6y1z0GuZN0T8rL5ZQuD10tP6bzvoRJK4IWcDB1m31NmtwIUh5SI5LZ8LTmkXo1PYSyIHAB8B1rJuyjzhoQD7+nvyrUmPZIPYxsPk+1XRF0KFMcvecm8c/2YuLwCrNrepmGLkXRRgoSKZSardfFrn0KbCAdY9dbQTsFNM+F5a5h7gchV+nyzmWpnGs9Zxy6NHs10s8R5R9o2RPWXgrQM3NLeGxXxQpvGYdYhrjNjGgeR7yAM8IqDLvfdQLXOjkNtt+XJFYGaocKB1R7NoN6U4j3PQlv89VxVuFbhBlRuThFukh/stQnQSY1iVHSO8BeFtDNxrz+fa3cYEfiUL+bTM4HnrFtc4rTADBf4UKrx72Wf0A19wKzn/TeaFwrsURPL3GlpNpJuqTuTguBGLUA6x7mmg0uA3ireKQIyQlpmncIfAv4G7Fe5JAg9QZZZMZcFIDqbdBJ5iAwKbpcIWImwjynYKO0TYCljun3c3JIrwLenlm0X5s1pUWmbb2ALzT+EhWMEffFVukVw/a5gr69HOG5hanOciBi/jHxbn8gxwpHVPE40dfHL9nTDwOG+MQIC0zHPAbIWnA8wHFig8h7D4VZ+irCEDt9bWVGFdlPFxLuuRDPyZloGv8WlUP/MVPl3q5WLrENd4UTkk38/av+QBWMGgTxJuii39HHi2xMBeFOwByME3DY5KO3kS5RvWPRmwGrC1wNZLDejlTGtdyT93dXNHUA5otbcr3LJpN6U4l8OsO+pBhfuAFbwLvBb/gZFdSnRDJ8r7rBusJL10K0wCqtYtzr3CmSGwqw/54kjnsy+0xgZXiXIvrGDQSzdR4ObmJRWbCrvrkaxu3WGlVOGHcWC1Nf/h0mXBHBX2Typ8UXpYaB3jmidEvmjdUDeLuRtWdEYPqPoiEE20Slpib+sIS20VrgzKOxi8r+ScBRF+HwJvKPXya+sW11zaxRZKy1xdfVLOYC6sbNDjeyk3kwgftm6wJn3cGUrsIvAn6xZXOM+gHCG9vE96eMQ6xjVfjBzNSuZiXqguWbxrhb+hpJ+/QmsvzZoxH9CJuV+gYcTkVJ6ScewD9Fi3uGIQuDzA65M+pvurc8U0eOv0cOuOehHh3y/+9xUO+sHTfl/esXnGVyf4piEw8K59UuEYFSbi9+1d4zyhwqdChfdLhf9Zxzg7sY3PAGOtO+poaIN+0HUNDHGvEFpradgRK/VyYQjsxMACTs7ViwI/DVW2L/VyjnWMs6XdlIBO6456irJku/mVDnoV/tLYHPcK+/vl+6VJD/eGcbwdOAW/leRG7l8h8K6kwuFyOk9bxzh76Tw+Dmxu3VFHWlq0ZF2WlQ76JPDnxva4V1i/ujF7WkdkjXSzOKlwfFT2QgaWdXRumJ5B+VJYyJukx09g3ADtJojyZeuOuhL+9+IT9zCEQS9TmAU2G3EUVVA+Zd2QVW19/CmkvAH4If7QlBsaBX4RUrZL+pgsM+i3DnLZkc7jo8DrrTvqSZTbXv7XQ3uNQLmmETFuOZT9dJJvGbo8MpUFSYVJMbAPDCzx6NyyKNwYIm9PKhwipzHbusdli4KIcqJ1R70p3PLyvx7SoFd80DfZGulo9rOOyLq2Hq4KgR0YuHefWve4THlAlYOSCm+Xqb7wl1u2tMx+wI7WHfUWYw2DPlFfvKTZAnzGuiEPpIeFSYXjA7yDl71O4grraeC4EHltqY/z/Z14tzw6kUTgm9YdDaCl6tLL1w9p0MtUHoYlq+y4xlPYQ7vYyrojL6TC38I43gR8A1hk3eOa7lngu2FVtkwqnCpT/d8Bt2LpBA4GXmfd0QB3vfxBPBjeUn9X1TnGrZhE5fPWEXky+GT+t4Kyg8AfrHtcU7wA9IY2tkwqfE2+z3zrIJd9ehirSuAk644GedXS9UMe9Ko+6JtOOVzbWcU6I2+kj3tChX0GV9V70LrHNcRCoC+kbJlU6JLJPGEd5PIjrkkHyqbWHY2gyvWv/HtDHvTJaK7B9wtvtvGpcKB1RF4Nrqq3PcLXgWese1xdPAOcEvrZIqlQ9ifp3XDpcayH8FXrjkZJ9NVr3wx50Mv3ma/KX+ub5IbgaOuAPJMeFia9fCfA1sA08Heoc+oJ4MQQ2CypcLxM4zHrIJdPscpJwFrWHQ3ysEx99SvHw9qOTwJX1q/HDYUIu2gnb7PuyDup8HhS4agQeS3wC/x1vLz4D8oXwnw2TSp8W3qYYx3k8ks7eTPK56w7Gka5dll/e1iDPsDl9alxw6FKl3VDq5Cp3JdUOCSkvB7lHHzgZ1EUuEKF94cKr0v6mCE/5QXrKJdvCpIqp9Ei+80vi8Ifl/X3ZZgfIrHMbGCDulS5oUpDYBvp8aWI60272CpGjgc+Df7go7GngJ+FwHTp4V7rGNdaqmU+K/Aj645GCpHXDL4Ov/TfH86HDC4+4Wf1zZfEyHHWEa1Ierg3qTAp9LMZyncYGDaueVTgahU+FSIbJxWO8yHv6k3bGS9wsnVHg/17WUMeariEocIlI+9xNThcj/QrKY0i03gs6ePrYT6vUeUzr1wr2tXdAwjfDClbhgrvKfVyji9y4xolBqYA61p3NNhyn6ErDfeTklH8IS5iEX6Zs9lWjW0cAxxvHdLKBu8F/wT4iXawUxQ+D3yC1n1Kt5meQJkZhPOpcL0vT+uaodrJvhRgR9AYuGx5/2xY9+hf+sAylyu8r/YkV6NnQ2QLmcqT1iFFol2MTiMfC/BJhX2o4QfkAnsUuCgKF5Ye4VqZ6Q8/uubR41kjLuJOYBPrlgZ7JkTGL++qWE3fsFS4GPVBb2D1mHAccIJ1SJFIDwuBc4Fz9VjWjf3sJzBRhT3wof9qwj9QLg1wMeO4WbqJ1kmumOIiTqH1hzyiXLmiW181ndHr0WwYE2bRwq8pZNhzAbaUCo9bhxSddrF2Gnm/wAcZONMfZ91k5CmEqxX+kASulCnMsg5yrr+dfULgCmqcc3micEipwi+W989r/h+gWuYGwRdyMdKXVChbR7gltJsSc9glCnup8G5R3gqsat3VII8LXK/Kn4NyDevwTz9rd1miRzAujuKfwEbWLU3QH4T1pJd5y/uCmgd9WuZLwA9q/fVuRBaHlO3kNB6wDnHLpoexKmuxS4S3C7xN4S3ABOuuGjyr8A8RblPlpiRwo7/+5rIuLXMeAw/RtjyBK0KFfVf0NTXfXwyRX8fgg97IqDiwxWLLP0maV4NP7/958D/AwC2vNLCjCG8AdgC2A7YFVrOpXMrzwN3Af1H+o8KdiXIHa3Ofn627PKl2cDgFGfIAUZi5sq8Z0b2LtMytwJtH8hmuZjEou0gft1qHuJHRo9mQhC1SZXMRNgUmiLBRVMYLjAfWAcZS2zMx/cA84CmFpwM8rsJslNkqzEqUh0i533eBc61Ay2wbB9bAWN26pUkWh8CEle0BMdInhi/AB72VkApTgHdZh7iRGRyys4HrVvR1eiSrM4YxpKwOBNJlvNufMBeAwAKe4XmZwfMNSHYuc/QwVo3CL9HCDPmBp+2HsNHTiM7otYstYnz1lniueRQOLFVWfunGOedaWdrJmSiTrDuaSZWPl/q4YGVfN6LX46SH+xVuHslnuJER4RSdxBjrDuecs1Lt4JCiDXlgXrKAi4fyhSN+D16E80f6GW4ElE3jaL5ineGccxa0ix1EmG7dYeCXQ92+ecSDPlQ5H/ypXGNf0g62to5wzrlm0iMYFyO/huJd1QyBs4b8tSM9mJzGbIFrRvo5bkRWUeF06wjnnGsWnUiiozgP2Mq6xcA/pYebhvrFdVnCNuryl95zzaGwd7WTT1p3OOdcM8QN+b7Ce607TCg/HM6X12XQJ8qvgIX1+CxXO1F69NiW33PZOVdw1Q4OBY617jDyXAicPZxfUJdBL1NZAFxUj89yIzI+VumzjnDOuUbRdt4lwgzrDkPnrmhd+2Wp2+5zEX5Wr89yI3JQtYOPWEc451y96TFsEwO/AkZZt1gJcFoNv6Y+SrO5Cni4Xp/naifCdD2Kdaw7nHOuXvRY1o0pl0Jxv7cJXC0V7hjur6vboJeZpMDP6/V5bkQ2iG1Ms45wzrl60ONYLa3yO4r5hP1LYqC3ll9Xt0EPEAI/AbSen+lqpBxYLXOwdYZzzo2ETqJN+7lAYFfrFmN3JWtxaS2/sK6DXnq419+pzw6B0/UoNrXucM65WihIHMOPFd5v3WJNhVNq3TK6roMeIGqhn4bMmrFpwtk6kcQ6xDnnhiuWORXlEOuODJiVjK19vZq6D/pE+Q3wVL0/19VGhN3jBL5u3eGcc8ORdvANoMu6IxOUU6SbxbX+8roPepnKIuAn9f5cNwLCif2d7GGd4ZxzQ5F2cgxCt3VHRjwaEn40kg+o+6AHCJEz8Y1usiQJyrlaZn3rEOecW5G0gy+iTLbuyAzl+9IzspVnGzLoZSr3Cfy+EZ/tajZB4TztpmQd4pxzy1It83mEaYBYt2TEw2EBZ470Qxoy6AGiDH/1HtdYCnvGuXzXusM5516pWubzAtPxIf8ShW8Ndc/5FWnYoE/GcjlwX6M+39XsuGqZj1tHOOfci9IyXxA4kwbOpNxR7k7G1ed5t4b9jyrdRPysPotE4Cxt503WIc45l5bpAM7Az+SXooGvSDfVenxWQ396CilnAfMbeQxXkzEx8Fs9kg2sQ5xzxZWWOQGo4EN+KQrXlXr5db0+r6GDXqayAOGHjTyGq9lr0hK/1UmMsQ5xzhVPWuYk4GTrjgyKCRxTzw9s+P2QkFKB2l/0d40jwi46mrO12++LOeeaQ7sJaQengS/ktRw/kwo31/MDG/4NXqbyMFr70n2usRT2i/OYYt3hnGt92s2oOJdzEI6ybsmo+QG+Uu8PbcqZXBB+gC+gk11KOe3geOsM51zr0uNZQ+dwKfAJ65bMUr4hFR6v98c2ZdBLhf8CM5txLFcj4eRqB4dbZzjnWo92MiEu4loV9rJuybDbw9qc3ogPbtq92aB8Gz+rzzIRYUa1k/2sQ5xzrUPb2T4qN4C/0rsCMUSOqNfrdK/UtEEvfdyJcGGzjudqUhLlvP4O3mcd4pzLv/5O9oiB64DNrFsybrpM5cZGfXhTn7YOKd8E0mYe0w3bqCD8ur+D91iHOOfyq9rB4UG5Ehhn3ZJxs8OqfLWRB2jqoJep/Bvh3GYe09VkdBAu7u9gT+sQ51y+aDchLXOyCGcBo6x7sk6VI+X7jV1YrunvT4eBPYb9vfrsGxOES/q7/OEZ59zQ6JGsrnP5DXCCdUtO/LLUx28bfZCmD3rp4X5k5NvuuaYYEyIXVzvZ1zrEOZdt2sUWsY0bFD5s3ZITT4QSRzfjQCYrooWUk4AFFsd2wzZalIuqnRxgHeKcy6b+LvaKkZuAHaxb8kKFI+RUnmrGsUwGvUzlScTXOM6RUaKcX+3kc9YhzrlsSTs5JkSuANaxbsmRX9Rz05qVMVvjPAi9CA9ZHd8NWyLKjLSTr1mHOOfs6ZGsnpY5H+VUILHuyZFZQWhv5gFNtwaslvm4wPmWDa4mZ4TZtMtMf1XSuSLSTl4blQuB7a1bciZGZZ+2Pv7YzIOa7lqWVLhA4c+WDa4mR+iGXKRHsrp1iHOuuaqdHBSVm/AhP3zC5GYPeTAe9AKaRDrwRXRyR+GDsY2/aDsbW7c45xpPD2PVtJMzRTkX/If84VK4OYzlRItjm+9DLlP5BzRmIX/XcDvGwE3azq7WIc65xtEy28ax3IgyybolpxYkkYOk22YNGfNBDxBW5f+AR607XE0mxMCfqh0cah3inKu/aplPR7gF5Y3WLXmlMEmmcp/V8U0fxnu5agcHivBL6w43IqeFhRwjM+i3DnHOjYy2s2YUpiF80rol585IKhxpGZCJM3qAUh8XCFxq3eFG5Oh0NNf4fXvn8k07eUcM3O5DfmQUbgmRLuuOzJzRA2iZTSLcCaxh3eJG5MkIh7RVuNI6xDk3dDqJtjiGE1G+ir8bP1JzQsrOchoPWIdkatADpJ0chXKadYcbsQicEhZyol/Kdy779Gi2SxN+LvAW65YWEKPygbY+rrAOgQxdun9RGMsZKlxr3eFGLAAnpKtynbazpXWMc27ZFCQt0xETbvMhXzcnZmXIQwbP6GFwF6TIP/B3NVvFswqdpQo/tg5xzi2h7WyZBn4ksId1S6sQmCkVPi6g1i0vyuSgB0jLfAGYbt3h6kfgEunn8zKNx6xbnCsynUgSN6KMchIwxrqnhfw9tLG7TOY565CXy+ygVxAtc4nC+61bXF09rUK51Ms51iHOFZF2sFMqTBfY2bqlxTwWEnaRKcyyDnmlzA56AC2zfoR/AuOtW1x9CVwikSNkKg9btzhXBNrJ2DhwBn8E/kR9vb0QInvKVG60DlmWTA96gGqZDwpcTA5a3bAtAL4WZnOG74TnXGMoSNrJoaKcDKxv3dOCVOGgUiW7C77lYnimZSpAh3WHawyFmxPlCOnjVusW51qJltkthSn+NH1DfSWpcLJ1xIrkYtBrO6vEwA3Am61bXMNEYEao8nU5naetY5zLM+1gaxW+p7C/dUuLm55UOMI6YmVyMegBtIutYuQWYC3rFtdQc4BvhHFMl26q1jHO5Yl2MiEqXwc+D7RZ97QygYtlNvvl4bZjbgY9QLWTA0S5gJx1u5r8R4UvlXp9/wPnVkaPYp3YxvEoR+OvyzWcwnVJYB/pYaF1y1DkbmCmZaaA/SYBrjkE/iRwglS42brFuazRY1k39tOJ0IHvEdIsd4TF7CFnMNc6ZKhyN+h1Em3paK4SeKd1i2saFfi1pHxdTuMu6xjnrGknEyIcg/JFfAXRZro/CLsv6yFRAAANNElEQVRJL49ahwxH7gY9vPR+/S3g26EWTIpwboicJH3cYx3jXLPpMWwTI8eiHAqsYt1TMA+HlHdmYTe64crloAfQLnaOkT8Do61bXNMNDHzlO1Lhv9YxzjVafyd7JNCpyofI4GZkBfB4SNkjr1cUczvoAaplDhb4BTn/fbiaRYFfiXCy9HKbdYxz9aSHsWo6lk+I0o6/Wmzp6aDsIX3caR1Sq9wPyLSDbyN8zbrD2RLlqlQ5pTSVP2Rp1yjnhmvwVeJJwOHAutY9BTcnRPaSqfzdOmQkcj/otZugc/ilCgdYt7hMuFOFSiKck5dXX5zTdlZJhY8E4XMK78Evz2fB3CDs1QpXC3M/6AG0i9Fp5GqBXa1bXGY8hXBWqDI9jw/PuGLQdt4YEw5H+SR+9p4lc4KwdysMeWiRQQ+g7YyPgb8CW1q3uEyJAldEODMZx2W+2p6zpl1sFFMOIvAplDda97hXeTJE3pv3y/Uv1zKDHl66t3UDvq2tW7bZKD8L8BN/Pc810+DCNvtp4GBRdscvzWfVoyGwt/TwL+uQemqpQQ+gZd4S4Wp8EQm3fKpwvShnh35m5mmFK5cfg+t9fFSUA1TYAyhZN7kVenBwyN9rHVJvLTfoAfrb2ScEfgeMsm5xmbdIhCuicl6ykN/JDJ63DnL5pV1sFVM+qvBhEd4OJNZNbkjuCgn7yBRmWYc0QksOeoBqBweKcC7+B80N3fMCl0blwqTKZTKNZ62DXLZpN6Oqc3hHCLwf5YPAdtZNbngUbklK7Cun8pR1S6O07KAHqJb5rMAPafHfp2uIhQJ/jMJvk8VcItN4zDrIZYN2sUVM2UeE9w6+CuebyeSUKFdJlY+1+g/1LT8A0zIdQMW6w+VaVOUWgctCwuWsxS3STbSOcs2hXWyURvYUZU+EdwObWTe5ujg/jONQ6WaxdUijtfygB0g7OB7h+9YdrmU8BVylcFUi/FF6edA6yNWPtrNlGnjH4A6Z7wS2tm5ydSZMDr0cX5RVNAsx6AHSTr6G8m3rDteSHgCuUbgmSfmLL9CTH3ocq9HPThHeKrCrwtuACdZdrmFShHLSy+nWIc1UmEEPkJb5KvAd6w7X8h5BuB74a4C/MY+/y095wTqq6HQSYxjNDhF2YmCTmLcAr8Mf2C2KZxUOKlW4xDqk2Qo16MEv4zsT/Qr/ELhV4dZEuQ3lTpnKIuuwVqQgHM1maYntRdkBeMPgf7bDh3pRPRyED0kvt1uHWCjcoAdIOygj9FDQ37/LhCpwF/BPhH9q5N9Jwr94mAdkJql1XB5oF6OJbJ3CtiJsQ+S1CNsxMNBXs+5z2aBwcyJ8RHp51LrFSmEHXbWTz4kyHf8J32XLIuAegbsV7lG4T4X7SnA/jzCrSD8EaDejeIqNEDZJA5uKsjmBzTWyhQhbABtZN7qMU84JCZ8v+k6WhR308NKiOmfjK+i5fKgiPKKR/4nwEPAw8KjCo0ngMfp5kjaekB7mWIeuiHaxNpHxCOumMF4iGwDrI2wgykZRmCADQ3wDCv49ytUsBb6SVDjFOiQLCv+HqL/MewP8Cr/U51pHFXgaeFphXoB5Cs8gzEeZDywEngeeQakqLEAGrhRoZD6lFa8RIJFxL/vLNUVJCKyO0gaMA0ajrC7CGijjojBWYOzgPxuHb+jiGmtOhE+0VfiDdUhWFH7QA2gXu8TIJfiud845l2e3hZQD/BXXpflP1oD0cFNQ3gHcb93inHOuJj8Jgd18yL+an9G/jJZZP1UuFmEX6xbnnHNDslChvVThx9YhWeWD/hV0EmN0NOcofNS6xTnn3Ar9N8CBUuEO65As80v3ryAzeF7GsT9wqnWLc8655fp56GdnH/Ir52f0KzC4ze00/PU755zLimdVObrUx8+sQ/LCB/1KaBe7x8iFwHrWLc45V2QKtyTKwdLHPdYteeKX7ldCevhLGNj84jbrFuecK6gInJws5O0+5IfPz+iHSLsYHZUzUQ6xbnHOuQJ5IMBhUuHP1iF55YN+mNJOjkKZgt+3d865RvtxWIUu+QHPWIfkmQ/6GmiZt0a4ANjEusU551rQoyp8vtTLpdYhrcDv0ddAKvwtVHmz4P8SOudcnf08LOZ1PuTrx8/oR0BBYgfHInwXaLPucc65HJulyhdLfVxmHdJqfNDXweCmOOcBW1i3OOdczkTgzBD5skxlgXVMK/JBXyfazpox4TR/Kt8554bsX0GZJH3cYB3SynzQ11m1g0+IMA2W2rPbOefcEgsRTgrPM1lm0G8d0+p80DeAtrOxBs5S2Nu6xTnnskTgUgl0SI9vC94sPugbREFiJ19E+QGwunWPc84Ze1CFrlIvF1mHFI0P+gbTLrbQyI8U9rRucc45AwuBU8NCviczeN46poh80DfBy87uTwbWtO5xzrlmEPiVCMdJLw9atxSZD/om0mN4jVY5XYUPWbc451wD3R6FrrZerrEOcT7oTVQ7OUCUCrChdYtzztXRbBVOTMbyU+kmWse4AT7ojWg7a8bAScBRQGLd45xzI/AMyilhFFNkMs9Zx7il+aA3pu28KQ1ME9jVusU554ZpMTAjwLelwuPWMW7ZfNBngIKkHRwmwveA9a17nHNuJSLCOUHo9vfhs88HfYYMLqN7IkoHvt+9cy57VOAiCZwoPfzLOsYNjQ/6DNIOttbAKap8xLrFOecABC4T5f+kj1utW9zw+KDPsP5O9gjKZGAn6xbnXDEJXC7wTanwN+sWVxsf9BmnIGknnxDl2/g2uM655lCB30ngJOnhFusYNzI+6HNCuxkV5zIJ+BqwgXWPc64lRWBmgO9KhTusY1x9+KDPGT2O1WKVDpTjgLWte5xzLWERws9CZLL0cY91jKsvH/Q5pSewVlxIJ0InMNa6xzmXS/OA6aGfikzjMesY1xg+6HNOOxkbI2WEMjDOusc5lwsPIPSFUfxYfsAz1jGusXzQt4jBd/CPQukE1rPucc5lj8J1QG8ym4tkJql1j2sOH/QtRicxJq7KZwkci7KpdY9zztwihPNDZKq/A19MPuhblHZTSufxcRl4aG9H6x7nXNPNAqaHNn4kk3nCOsbZ8UFfAP1d7JVEjlF4H/7/uXOtLApcGZUzk0e5xC/PO/Bv+oWiR7NdTCgDhwCrWfc45+rmEeAnQfix9PKgdYzLFh/0BaSdjI3K4cARwNbWPc65mvQLXBrhx8lsLvezd7c8PugLTEGq7eydBL6o8CGgZN3knFsJ4R8oPwtwru8B74bCB70DQI9mwxj4LIHP+tP6zmXOo8D5Qfi59HK7dYzLFx/0binaTajOZe8gfIaBbXJXsW5yrqCeQbgoKueUZnOVX5p3tfJB75ZLj2BcHMVBqhwqwi7WPc4VwEKBy6JwfiJcKj0stA5y+eeD3g3J4BP7nwQ+CWxu3eNcC1kocEUUZiajuMSXpHX15oPeDYuC0MmuEQ5CmYhvmetcLRYAl6vy66TKZTKNZ62DXOvyQe9qphNJqhN4ZxAmAvsB61s3OZdhjyL8TuGiJOVqmcoi6yBXDD7oXV3oRJLqRuweYD+UjwKvsW5yLgNuBy4JcDEVbhFQ6yBXPD7oXd0pCF3sFCMfQfgQyhutm5xrkgUCf4jCFYlwufTwiHWQcz7oXcPpUWwaS3xA4IMKewCjrZucq5NUlVtF+H0I/J61+Kt0U7WOcu7lfNC7ptIuRldT3hWE9wLvBV5r3eTcMP0H5WoNXJ0I10gPc6yDnFsRH/TOlLazcSrsLcJewLvxp/hd1ih3I1yrcE0i/El6edQ6ybnh8EHvMkXb2T4G9hDYQ+Gd+JP8rrlS4A7gL6pcn0Suk9OYbR3l3Ej4oHeZpkezXVpiN4HdUN4BbGXd5FrKXIEbFW6MgRtKbfzNF6xxrcYHvcsVLbN+quwqwq4KuwrsDKxu3eVy4XmF20W4WeHmJHAzU7jHX3lzrc4Hvcs1nUjCBF6bBnaWyM4q7CTwBmCMdZsztUDhDoHbVbg1EW5lLf7jT8S7IvJB71qOTiRhA7ZNAzsK7CjCG1XZAZhg3ebqrgrcK/BPhTtVuDMRbqeHB/xM3bkBPuhdYehRrFNt440BXovyOoHtdOD1Pn/SP/teAO5GuAvlLoV/J5G7gLt8KVnnVswHvSs87WQswjZpZBsRtkHZWmFLgS2Bta37CuRZ4H6B+1W5H+G+CPeUqtzN6fzPz9Cdq40PeudWQDsZS8rmqbCZBDYFNhNlUx1Yy38j/GrAUCnwuMLDQXhElYdQZqnwUAIPEnlQpvKkdaRzrcgHvXMjoN2M4kkm0MbGKawvkY0Q1gM2EhgfYV2B9YDxwBrGuY3wNPCUwlNBeErhceBxlCdUmJ1EHqPELJ7lMZlBv3Wsc0Xkg965JtFuRvEEa5OwNoG108A4UsZKYE2UNYCxKKsjrCawGrAGSkmFcQz8WR07+FGrsPRbBSWW/0PEQgbub78oAvMH//vzwCKFF4KykMBzCouAecBClGeABSjzFeapMq9UYh7CPPqZyzo8Ld3EuvyP45xrmP8Hxfh93z2IBCYAAAAASUVORK5CYII=]]></INLINE>
 </FILE>
-<FILE Name="/tmp/alloy-install.sh" Run="/bin/bash">
+<FILE Name="/tmp/grafana-alloy-install.sh" Run="/bin/bash">
 <INLINE><![CDATA[#!/bin/bash
-E=/usr/local/emhttp/plugins/alloy
-B=/boot/config/plugins/alloy
+E=/usr/local/emhttp/plugins/grafana-alloy
+B=/boot/config/plugins/grafana-alloy
 mkdir -p "$B/custom" "$B/packages" "$E/images"
-if [ -f /tmp/alloy-icon.b64 ]; then base64 -d /tmp/alloy-icon.b64 > "$E/images/alloy.png"; rm -f /tmp/alloy-icon.b64; fi
+if [ -f /tmp/grafana-alloy-icon.b64 ]; then base64 -d /tmp/grafana-alloy-icon.b64 > "$E/images/grafana-alloy.png"; rm -f /tmp/grafana-alloy-icon.b64; fi
 chmod 755 "$E"/scripts/* "$E"/event/*
-ln -sf "$E/scripts/rc.alloy" /etc/rc.d/rc.alloy
-ln -sf "$E/scripts/rc.alloy" /usr/local/sbin/rc.alloy
+ln -sf "$E/scripts/rc.grafana-alloy" /etc/rc.d/rc.grafana-alloy
+ln -sf "$E/scripts/rc.grafana-alloy" /usr/local/sbin/rc.grafana-alloy
 . "$E/scripts/common.sh"
 before=$(installed_version)
 echo "==> Installing Grafana Alloy binary (pinned v$(pinned_version))"
@@ -1059,19 +1057,18 @@ after=$(installed_version)
 cfg_load
 if [ "$(cfg SERVICE)" = yes ] && array_started; then
   if is_running; then
-    [ "$before" != "$after" ] && /etc/rc.d/rc.alloy restart
+    [ "$before" != "$after" ] && /etc/rc.d/rc.grafana-alloy restart
   else
-    /etc/rc.d/rc.alloy start
+    /etc/rc.d/rc.grafana-alloy start
   fi
 fi
-ls "$B"/*.alloy >/dev/null 2>&1 && echo "NOTE: legacy fragments in $B/*.alloy are ignored; move any you still need to $B/custom/"
-echo "==> Grafana Alloy plugin installed. Configure it under Settings > Utilities > Grafana Alloy."]]></INLINE>
+echo "==> Grafana Alloy (community) installed. Configure it under Settings > Utilities > Grafana Alloy."]]></INLINE>
 </FILE>
-<FILE Name="/tmp/alloy-remove.sh" Run="/bin/bash" Method="remove">
+<FILE Name="/tmp/grafana-alloy-remove.sh" Run="/bin/bash" Method="remove">
 <INLINE><![CDATA[#!/bin/bash
-[ -x /etc/rc.d/rc.alloy ] && /etc/rc.d/rc.alloy stop
-rm -f /etc/rc.d/rc.alloy /usr/local/sbin/rc.alloy /usr/local/bin/alloy /etc/logrotate.d/alloy
-rm -rf /usr/local/emhttp/plugins/alloy /var/lib/alloy
-echo "Alloy plugin removed. Settings and cached package kept in /boot/config/plugins/alloy/"]]></INLINE>
+[ -x /etc/rc.d/rc.grafana-alloy ] && /etc/rc.d/rc.grafana-alloy stop
+rm -f /etc/rc.d/rc.grafana-alloy /usr/local/sbin/rc.grafana-alloy /usr/local/bin/alloy /etc/logrotate.d/grafana-alloy
+rm -rf /usr/local/emhttp/plugins/grafana-alloy /var/lib/grafana-alloy
+echo "Grafana Alloy plugin removed. Settings, custom fragments and the cached package are kept in /boot/config/plugins/grafana-alloy/"]]></INLINE>
 </FILE>
 </PLUGIN>

@@ -1,8 +1,8 @@
 #!/bin/bash
 # Array started: bring Alloy up in the background (waits for Docker if enabled).
-E=/usr/local/emhttp/plugins/alloy
+E=/usr/local/emhttp/plugins/grafana-alloy
 . $E/scripts/common.sh
 cfg_load
 [ "$(cfg SERVICE)" = yes ] || exit 0
-setsid $E/scripts/rc.alloy start --wait-docker >/dev/null 2>&1 &
+setsid $E/scripts/rc.grafana-alloy start --wait-docker >/dev/null 2>&1 &
 exit 0

@@ -1,8 +1,8 @@
 #!/bin/bash
-# Run by /update.php after the settings form saved alloy.cfg.
+# Run by /update.php after the settings form saved grafana-alloy.cfg.
 # Validates the new settings, then restarts (or stops) Alloy accordingly.
-. "${ALLOY_EMHTTP:-/usr/local/emhttp/plugins/alloy}/scripts/common.sh"
-RC="$EMHTTP/scripts/rc.alloy"
+. "${ALLOY_EMHTTP:-/usr/local/emhttp/plugins/grafana-alloy}/scripts/common.sh"
+RC="$EMHTTP/scripts/rc.grafana-alloy"
 
 cfg_load
 strict=""; [ "$(cfg SERVICE)" = yes ] && strict=strict

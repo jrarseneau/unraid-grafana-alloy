@@ -4,7 +4,7 @@
 # Uses a scratch sandbox; touches nothing outside it.
 set -u
 HERE=$(cd "$(dirname "$0")/.." && pwd)
-SRC="$HERE/src/usr/local/emhttp/plugins/alloy"
+SRC="$HERE/src/usr/local/emhttp/plugins/grafana-alloy"
 : "${ALLOY_TEST_BIN:?set ALLOY_TEST_BIN}"; : "${ALLOY_TEST_ZIP:?set ALLOY_TEST_ZIP}"
 SB=$(mktemp -d "${TMPDIR:-/tmp}/alloy-sb.XXXXXX")
 PASS=0; FAIL=0
@@ -23,10 +23,10 @@ ALLOY_SHA256=$ZSHA
 ALLOY_URL_BASE=file://$SB/dl
 EOF
 export ALLOY_EMHTTP="$SRC" ALLOY_BOOT="$SB/boot" ALLOY_RUNDIR="$SB/run" ALLOY_PIDFILE="$SB/alloy.pid" \
-  ALLOY_LOCK="$SB/alloy.lock" ALLOY_LOGFILE="$SB/alloy.log" ALLOY_VERSION_ENV="$SB/version.env" \
+  ALLOY_LOCK="$SB/alloy.lock" ALLOY_LOGFILE="$SB/grafana-alloy.log" ALLOY_VERSION_ENV="$SB/version.env" \
   ALLOY_SKIP_ARRAY=1 ALLOY_BIN="$ALLOY_TEST_BIN" ALLOY_PKG="$SB/boot/packages"
-RC="$SRC/scripts/rc.alloy"
-CFGF="$SB/boot/alloy.cfg"
+RC="$SRC/scripts/rc.grafana-alloy"
+CFGF="$SB/boot/grafana-alloy.cfg"
 setcfg() { # key=value ...  (writes a full cfg from defaults + overrides)
   cp "$SRC/default.cfg" "$CFGF"
   local kv; for kv in "$@"; do
@@ -96,7 +96,7 @@ nocheck "wrong SHA256 refused"                    "$SRC/scripts/install-binary.s
 sed -i "s/^ALLOY_SHA256=.*/ALLOY_SHA256=$ZSHA/" "$SB/version.env"
 export ALLOY_BIN="$ALLOY_TEST_BIN"
 
-echo "== 4. end-to-end: rc.alloy against a mock Loki"
+echo "== 4. end-to-end: rc.grafana-alloy against a mock Loki"
 python3 -I - "$SB" <<'PY' &
 import sys, http.server, json
 sb = sys.argv[1]
@@ -183,7 +183,7 @@ prometheus.scrape "legacy" {
   job_name        = "legacy"
 }
 EOF
-rm -f "$SB/loki-bodies.bin" "$SB/loki-posts.log"; : > "$SB/alloy.log"
+rm -f "$SB/loki-bodies.bin" "$SB/loki-posts.log"; : > "$SB/grafana-alloy.log"
 setcfg "${BASE[@]}" HOST_LABEL=testhost HOST_LABEL_NAME=hostname EXTRA_LABELS=namespace=unraid \
   "SYSTEM_LOG_PATHS=$PL/*" SYSTEM_JOB=unraid/system 'SYSTEM_EXCLUDE=.+[.](gz|[0-9]+|old|bak)|.*/(btmp|wtmp)' \
   SYSTEM_TAIL_FROM_END=no DOCKER_JOB=docker/containers DOCKER_APP_LABEL=yes DOCKER_IMAGE_LABEL=yes \
@@ -203,7 +203,7 @@ grep -aq 'app="obs-sync"' "$D"                 && ok "docker app label"         
 grep -aq 'image="' "$D"                        && ok "docker image label"                       || bad "image label missing"
 grep -q '/api/v1/write' "$SB/loki-posts.log"   && ok "metrics remote_write posted"              || bad "no metrics push"
 grep -aq 'job="legacy"\|legacy' "$D"           && ok "custom fragment forwards to prometheus.remote_write.default" || bad "legacy fragment metrics missing"
-! grep -qi 'is a directory' "$SB/alloy.log"    && ok "directories matched by the glob do not error" || bad "directory read error in alloy.log"
+! grep -qi 'is a directory' "$SB/grafana-alloy.log"    && ok "directories matched by the glob do not error" || bad "directory read error in alloy.log"
 "$RC" stop >/dev/null 2>&1
 rm -f "$SB/boot/custom/legacy-metrics.alloy"
 # built-in component names must not collide with names used in user fragments

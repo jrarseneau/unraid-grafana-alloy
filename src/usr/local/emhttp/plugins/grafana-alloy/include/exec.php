@@ -7,8 +7,8 @@
  */
 header('Content-Type: application/json');
 
-const ALLOY_RC  = '/usr/local/emhttp/plugins/alloy/scripts/rc.alloy';
-const ALLOY_LOG = '/var/log/alloy.log';
+const ALLOY_RC  = '/usr/local/emhttp/plugins/grafana-alloy/scripts/rc.grafana-alloy';
+const ALLOY_LOG = '/var/log/grafana-alloy.log';
 
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 $action = $method === 'POST' ? ($_POST['action'] ?? '') : ($_GET['action'] ?? '');

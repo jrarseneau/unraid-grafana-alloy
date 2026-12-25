@@ -1,7 +1,7 @@
 #!/bin/bash
-# /etc/rc.d/rc.alloy -- control script for the Grafana Alloy plugin.
-# Usage: rc.alloy {start [--wait-docker]|stop|restart|reload|status [--json]|validate|config|test}
-. "${ALLOY_EMHTTP:-/usr/local/emhttp/plugins/alloy}/scripts/common.sh"
+# /etc/rc.d/rc.grafana-alloy -- control script for the Grafana Alloy plugin.
+# Usage: rc.grafana-alloy {start [--wait-docker]|stop|restart|reload|status [--json]|validate|config|test}
+. "${ALLOY_EMHTTP:-/usr/local/emhttp/plugins/grafana-alloy}/scripts/common.sh"
 . "$EMHTTP/scripts/genconfig.sh"
 INSTALL_BIN="$EMHTTP/scripts/install-binary.sh"
 

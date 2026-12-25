@@ -1,4 +1,4 @@
 #!/bin/bash
 # Array is stopping: stop Alloy before /mnt/user (its data dir) is unmounted.
-/usr/local/emhttp/plugins/alloy/scripts/rc.alloy stop >/dev/null 2>&1
+/usr/local/emhttp/plugins/grafana-alloy/scripts/rc.grafana-alloy stop >/dev/null 2>&1
 exit 0
