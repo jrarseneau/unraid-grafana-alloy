@@ -1,8 +1,11 @@
 <?xml version='1.0' standalone='yes'?>
 
-<PLUGIN name="grafana-alloy" author="jrarseneau" version="2026.12.25" min="7.0.0" icon="grafana-alloy.png" pluginURL="https://raw.githubusercontent.com/jrarseneau/unraid-grafana-alloy/main/grafana-alloy.plg" support="https://github.com/jrarseneau/unraid-grafana-alloy/issues">
+<PLUGIN name="grafana-alloy" author="jrarseneau" version="2026.12.25a" min="7.0.0" icon="grafana-alloy.png" pluginURL="https://raw.githubusercontent.com/jrarseneau/unraid-grafana-alloy/main/grafana-alloy.plg" support="https://github.com/jrarseneau/unraid-grafana-alloy/issues">
 
 <CHANGES>
+###2026.12.25a
+- `filename` is structured metadata instead of a stream label (no new stream per rotated or dated log file)
+
 ###2026.12.25
 - Label contract v1: every log stream and metric carries `host`, `site` and (logs) `service_name`; `job` names the pipeline (docker, file, syslog; node, cadvisor, alloy)
 - `image` and `log_file` are now structured metadata instead of stream labels (no new stream on every container update)
@@ -1208,8 +1211,14 @@ loki.process "plugin_system_logs" {
     source     = "filename"
   }
 
+  // filename is a label by default; dated or rotated files would create a new stream per file,
+  // so keep it as structured metadata (still filterable: | filename=~"...")
   stage.structured_metadata {
-    values = { log_file = "" }
+    values = { log_file = "", filename = "" }
+  }
+
+  stage.label_drop {
+    values = ["filename"]
   }
 $drop}
 EOF
@@ -1430,8 +1439,14 @@ loki.process "plugin_src_$name" {
     source     = "filename"
   }
 
+  // filename is a label by default; dated or rotated files would create a new stream per file,
+  // so keep it as structured metadata (still filterable: | filename=~"...")
   stage.structured_metadata {
-    values = { log_file = "" }
+    values = { log_file = "", filename = "" }
+  }
+
+  stage.label_drop {
+    values = ["filename"]
   }
 $sdrop}
 EOF
@@ -1451,7 +1466,7 @@ EOF
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
   genconfig "${1:-$CONF_DIR}"
 fi]]></INLINE>
-<MD5>e70731d9b50728666102e8b530bb76ab</MD5>
+<MD5>f691a97d50cdeacf681e9b76c4a15056</MD5>
 </FILE>
 <FILE Name="/usr/local/emhttp/plugins/grafana-alloy/scripts/install-binary.sh" Mode="0755">
 <INLINE><![CDATA[#!/bin/bash

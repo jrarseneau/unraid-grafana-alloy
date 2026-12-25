@@ -1,3 +1,6 @@
+###2026.12.25a
+- `filename` is structured metadata instead of a stream label (no new stream per rotated or dated log file)
+
 ###2026.12.25
 - Label contract v1: every log stream and metric carries `host`, `site` and (logs) `service_name`; `job` names the pipeline (docker, file, syslog; node, cadvisor, alloy)
 - `image` and `log_file` are now structured metadata instead of stream labels (no new stream on every container update)

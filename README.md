@@ -37,7 +37,7 @@ and stops before the array unmounts.
 | Syslog receiver | UDP or TCP listener (RFC 3164 or 5424), for network gear such as a UniFi gateway |
 | Metrics | host (node exporter) and container (cAdvisor) metrics to a remote-write URL |
 | Endpoints | Loki and metrics: basic auth or bearer token, tenant ID (`X-Scope-OrgID`), CA file, skip TLS verify |
-| Labels | host label name and value, site, static labels on every stream. Streams carry `host`, `site`, `service_name`, `job` (and `container` for Docker); `image` and `log_file` are structured metadata |
+| Labels | host label name and value, site, static labels on every stream. Streams carry `host`, `site`, `service_name`, `job` (and `container` for Docker); `image`, `log_file` and `filename` are structured metadata |
 | Alloy updates | optional automatic updates of the Alloy binary (see below), "Check for update" and "Update now" buttons |
 | Advanced | Alloy UI listen address, log level, data directory |
 | Custom fragments | write any Alloy configuration in the GUI; it is validated before it is saved |
@@ -101,7 +101,7 @@ Remove it from **Plugins**. Settings, custom fragments and the cached package ar
 
 ```
 tools/fetch-alloy.sh                      # downloads the pinned Alloy, verifies SHA256, prints binary and zip paths
-ALLOY_TEST_BIN=... ALLOY_TEST_ZIP=... bash tests/run-tests.sh      # 186 off-box checks against the real binary
+ALLOY_TEST_BIN=... ALLOY_TEST_ZIP=... bash tests/run-tests.sh      # 187 off-box checks against the real binary
 python3 build.py --version YYYY.MM.DD     # regenerates grafana-alloy.plg from src/
 ```
 

@@ -235,8 +235,14 @@ loki.process "plugin_system_logs" {
     source     = "filename"
   }
 
+  // filename is a label by default; dated or rotated files would create a new stream per file,
+  // so keep it as structured metadata (still filterable: | filename=~"...")
   stage.structured_metadata {
-    values = { log_file = "" }
+    values = { log_file = "", filename = "" }
+  }
+
+  stage.label_drop {
+    values = ["filename"]
   }
 $drop}
 EOF
@@ -457,8 +463,14 @@ loki.process "plugin_src_$name" {
     source     = "filename"
   }
 
+  // filename is a label by default; dated or rotated files would create a new stream per file,
+  // so keep it as structured metadata (still filterable: | filename=~"...")
   stage.structured_metadata {
-    values = { log_file = "" }
+    values = { log_file = "", filename = "" }
+  }
+
+  stage.label_drop {
+    values = ["filename"]
   }
 $sdrop}
 EOF

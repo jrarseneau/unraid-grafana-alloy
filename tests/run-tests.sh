@@ -145,6 +145,7 @@ grep -q '/loki/api/v1/push' "$SB/loki-posts.log" 2>/dev/null && ok "pushes hit /
 grep -aq 'plugin-test-line' "$BODIES" && ok "system log line shipped" || bad "system log line missing"
 grep -aq 'job="file"' "$BODIES" && grep -aq 'service_name="system"' "$BODIES" && grep -aq 'site="home"' "$BODIES" && ok "system stream labels: job=file, service_name=system, site" || bad "system labels missing"
 grep -aq -- '^log_file$' "$BODIES" && grep -aq -- '^fake$' "$BODIES" && ! grep -aq 'log_file="fake"' "$BODIES" && ok "log_file is structured metadata, not a label" || bad "log_file not structured metadata"
+! grep -aq 'filename="' "$BODIES" && grep -aq -- '^filename$' "$BODIES" && ok "filename is structured metadata, not a stream label (no stream per rotated/dated file)" || bad "filename still a label"
 grep -aq 'host="testhost"' "$BODIES" && ok "host external label present" || bad "host label missing"
 grep -aq 'plugin-syslog-test' "$BODIES" && ok "syslog listener message shipped" || bad "syslog message missing"
 grep -aq 'host="udm-test"' "$BODIES" && grep -aq 'app="sshd"' "$BODIES" && grep -aq 'job="syslog"' "$BODIES" && grep -aq 'service_name="syslog"' "$BODIES" && ! grep -aq 'source_host=' "$BODIES" && ok "syslog: host=<sender>, app, job=syslog, service_name=syslog (sender beats the local host label)" || bad "syslog labels missing"
