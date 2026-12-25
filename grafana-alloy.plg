@@ -1,8 +1,16 @@
 <?xml version='1.0' standalone='yes'?>
 
-<PLUGIN name="grafana-alloy" author="jrarseneau" version="2026.12.24d" min="7.0.0" icon="grafana-alloy.png" pluginURL="https://raw.githubusercontent.com/jrarseneau/unraid-grafana-alloy/main/grafana-alloy.plg" support="https://github.com/jrarseneau/unraid-grafana-alloy/issues">
+<PLUGIN name="grafana-alloy" author="jrarseneau" version="2026.12.25" min="7.0.0" icon="grafana-alloy.png" pluginURL="https://raw.githubusercontent.com/jrarseneau/unraid-grafana-alloy/main/grafana-alloy.plg" support="https://github.com/jrarseneau/unraid-grafana-alloy/issues">
 
 <CHANGES>
+###2026.12.25
+- Label contract v1: every log stream and metric carries `host`, `site` and (logs) `service_name`; `job` names the pipeline (docker, file, syslog; node, cadvisor, alloy)
+- `image` and `log_file` are now structured metadata instead of stream labels (no new stream on every container update)
+- Loki writes retry forever (`max_backoff_retries = 0`) instead of dropping batches after roughly 8-9 minutes of outage
+- Alloy self-metrics (`job="alloy"`) as a per-host heartbeat; cAdvisor `name` also exposed as `container`; metrics `instance` = host
+- Syslog receiver: `host` comes from the sender, `service_name="syslog"`
+- New settings: Site, Alloy self-metrics
+
 ###2026.12.24
 - First public release of Grafana Alloy (community) for Unraid
 - Settings page under Settings > Utilities > Grafana Alloy: Docker logs, system logs, syslog receiver, metrics
@@ -85,6 +93,12 @@ function a_sel($k, $opts) { global $cfg; $c = $cfg[$k] ?? ''; $h = ''; foreach (
 <blockquote class="inline_help"><p>Value of the host label added to every log stream and metric. Leave empty to use the server hostname.</p></blockquote>
 
 <dl>
+  <dt>Site:</dt>
+  <dd><input type="text" name="SITE" value="<?=a_val('SITE')?>" placeholder="home"></dd>
+</dl>
+<blockquote class="inline_help"><p>Where this machine lives (for example <code>home</code> or <code>vps</code>). Sent as the <code>site</code> label on every log stream and metric.</p></blockquote>
+
+<dl>
   <dt>Host label name:</dt>
   <dd><input type="text" name="HOST_LABEL_NAME" value="<?=a_val('HOST_LABEL_NAME')?>"></dd>
 </dl>
@@ -144,7 +158,7 @@ function a_sel($k, $opts) { global $cfg; $c = $cfg[$k] ?? ''; $h = ''; foreach (
   <dt>Add <code>image</code> label:</dt>
   <dd><select name="DOCKER_IMAGE_LABEL"><?=a_yn('DOCKER_IMAGE_LABEL')?></select></dd>
 </dl>
-<blockquote class="inline_help"><p>The job label value, plus optional <code>app</code> (same as container) and <code>image</code> labels. The image label changes on every container update, so it adds streams over time.</p></blockquote>
+<blockquote class="inline_help"><p>The job label value, plus optional <code>app</code> (same as container) and <code>image</code> labels. Every stream also gets <code>service_name</code> = the container name. The image is kept as structured metadata by default (filter with <code>| image="..."</code>); making it a label creates a new stream on every container update, so leave it off.</p></blockquote>
 
 <dl>
   <dt>Exclude containers (regex):</dt>
@@ -228,6 +242,11 @@ function a_sel($k, $opts) { global $cfg; $c = $cfg[$k] ?? ''; $h = ''; foreach (
   <dt>CA certificate file (metrics):</dt>
   <dd><input type="text" class="alloy-field" name="METRICS_CA_FILE" value="<?=a_val('METRICS_CA_FILE')?>"></dd>
 </dl>
+<dl>
+  <dt>Alloy self-metrics (heartbeat):</dt>
+  <dd><select name="SELF_METRICS"><?=a_yn('SELF_METRICS')?></select></dd>
+</dl>
+<blockquote class="inline_help"><p>Pushes Alloy's own metrics as <code>job="alloy"</code>. A host that stops sending them is a host whose agent is down.</p></blockquote>
 <dl>
   <dt>Host metrics (node exporter):</dt>
   <dd><select name="SYSTEM_METRICS"><?=a_yn('SYSTEM_METRICS')?></select></dd>
@@ -488,7 +507,7 @@ function fragAct(action, name) {
 
 $(function () { alloyStatus(); alloyUpdStatus(); alloyLog(); secLoad(); srcLoad(); fragLoad(); setInterval(alloyStatus, 5000); setInterval(alloyUpdStatus, 15000); });
 </script>]]></INLINE>
-<MD5>c5d15f5ddbedab2665e1f028e62f8a84</MD5>
+<MD5>d366be21badd0e1814d3e7f11f30ab91</MD5>
 </FILE>
 <FILE Name="/usr/local/emhttp/plugins/grafana-alloy/README.md" Mode="0644">
 <INLINE><![CDATA[**Grafana Alloy**
@@ -502,6 +521,8 @@ Runs [Grafana Alloy](https://grafana.com/docs/alloy/) natively on Unraid and shi
 </FILE>
 <FILE Name="/usr/local/emhttp/plugins/grafana-alloy/default.cfg" Mode="0644">
 <INLINE><![CDATA[SERVICE="no"
+SITE="home"
+SELF_METRICS="yes"
 HOST_LABEL=""
 HOST_LABEL_NAME="host"
 EXTRA_LABELS=""
@@ -518,7 +539,7 @@ DOCKER_IMAGE_LABEL="no"
 DOCKER_EXCLUDE=""
 DROP_OLDER_HOURS="24"
 SYSTEM_LOGS="yes"
-SYSTEM_JOB="system"
+SYSTEM_JOB="file"
 SYSTEM_LOG_PATHS="/var/log/syslog,/var/log/docker.log"
 SYSTEM_EXCLUDE=""
 SYSTEM_TAIL_FROM_END="yes"
@@ -533,7 +554,7 @@ METRICS_TENANT=""
 METRICS_TLS_SKIP_VERIFY="no"
 METRICS_CA_FILE=""
 DOCKER_METRICS="no"
-DOCKER_METRICS_JOB="docker"
+DOCKER_METRICS_JOB="cadvisor"
 SYSTEM_METRICS="no"
 SYSTEM_METRICS_JOB="node"
 SCRAPE_INTERVAL="30s"
@@ -542,7 +563,7 @@ LOG_LEVEL="info"
 DATA_DIR="/var/lib/grafana-alloy/data"
 AUTO_UPDATE="no"
 AUTO_UPDATE_DELAY_DAYS="7"]]></INLINE>
-<MD5>695ab7684d619d230e5250b3fb3921a3</MD5>
+<MD5>05e48f399ae682878783ef16265aefd9</MD5>
 </FILE>
 <FILE Name="/usr/local/emhttp/plugins/grafana-alloy/event/docker_started" Mode="0755">
 <INLINE><![CDATA[#!/bin/bash
@@ -770,6 +791,8 @@ validate_cfg() {
   local re_job='^[A-Za-z0-9_./-]{1,64}$'
   local re_lname='^[A-Za-z_][A-Za-z0-9_]{0,30}$'
   chk SERVICE          '^(yes|no)$' "must be yes or no"
+  chk SITE             '^[a-z0-9][a-z0-9_-]{0,31}$' "lowercase letters, digits, _ - (max 32)"
+  chk SELF_METRICS     '^(yes|no)$' "must be yes or no"
   chk HOST_LABEL       '^[A-Za-z0-9_.-]{0,63}$' "letters, digits, . _ - only (max 63)"
   chk HOST_LABEL_NAME  "$re_lname" "label name: letters, digits, _ (must not start with a digit)"
   chk EXTRA_LABELS     '^$|^[A-Za-z_][A-Za-z0-9_]*=[A-Za-z0-9_./:-]+(,[A-Za-z_][A-Za-z0-9_]*=[A-Za-z0-9_./:-]+)*$' "key=value pairs separated by commas (values: letters digits _ . / : -)"
@@ -921,7 +944,7 @@ validate_source_row() {
   [[ $path =~ ^/[A-Za-z0-9_./*?\ -]+$ ]]             || { echo "$name: path must be an absolute path/glob (letters digits _ . / * ? - and spaces)"; bad=1; }
   [[ $job =~ $RE_JOB ]]                              || { echo "$name: job: letters digits _ . / - (max 64)"; bad=1; }
   [[ $labels =~ $RE_LABELS ]]                        || { echo "$name: labels: key=value pairs separated by commas"; bad=1; }
-  if [[ $labels =~ (^|,)(job|filename|log_file|__[A-Za-z0-9_]*)= ]]; then echo "$name: labels may not set job, filename, log_file or names starting with __"; bad=1; fi
+  if [[ $labels =~ (^|,)(job|filename|log_file|service_name|host|site|__[A-Za-z0-9_]*)= ]]; then echo "$name: labels may not set job, service_name, host, site, filename, log_file or names starting with __"; bad=1; fi
   [[ $excl =~ $RE_RX ]]                              || { echo "$name: exclude regex has characters that are not allowed"; bad=1; }
   [[ $fromstart =~ ^(yes|no)$ ]]                     || { echo "$name: start-at-beginning must be yes or no"; bad=1; }
   [[ $drop =~ ^[0-9]{1,4}$ ]]                        || { echo "$name: drop-older hours must be 0-9999"; bad=1; }
@@ -945,7 +968,7 @@ manage_cron() {
   if command -v update_cron >/dev/null 2>&1; then update_cron >/dev/null 2>&1; fi
   return 0
 }]]></INLINE>
-<MD5>749998605243f285c6f7b4488a004a2d</MD5>
+<MD5>488b9e36c7cb8fbe3e99d7d72cee6a70</MD5>
 </FILE>
 <FILE Name="/usr/local/emhttp/plugins/grafana-alloy/scripts/genconfig.sh" Mode="0755">
 <INLINE><![CDATA[#!/bin/bash
@@ -999,6 +1022,7 @@ genconfig() {
   [ -n "$host" ] || host=$(hostname -s 2>/dev/null | tr -c 'A-Za-z0-9_.\n-' '_')
   [ -n "$host" ] || host=unraid
   local hname; hname=$(cfg HOST_LABEL_NAME)
+  local site; site=$(cfg SITE)
 
   # Extra static labels for every log stream: "k=v,k=v" -> Alloy object lines.
   local extra="" kv
@@ -1024,9 +1048,13 @@ logging {
 loki.write "default" {
   endpoint {
     url = "$(aq "$(cfg LOKI_URL)")"
+    // retry forever: with the default (10 retries, up to 5 min apart) a Loki outage of
+    // roughly 8-9 minutes would DROP batches. Sources back-pressure instead.
+    max_backoff_retries = 0
 $(endpoint_extras loki)  }
   external_labels = {
     $hname = "$(aq "$host")",
+    site = "$(aq "$site")",
 $extra  }
 }
 EOF
@@ -1043,14 +1071,6 @@ EOF
   }
 "
     fi
-    if [ "$(cfg DOCKER_IMAGE_LABEL)" = yes ]; then
-      rules+="
-  rule {
-    source_labels = [\"__meta_docker_container_image\"]
-    target_label  = \"image\"
-  }
-"
-    fi
     if [ -n "$(cfg DOCKER_EXCLUDE)" ]; then
       rules+="
   rule {
@@ -1059,6 +1079,20 @@ EOF
     action        = \"drop\"
   }
 "
+    fi
+    # image changes on every container update; as a label it would create a new stream each time,
+    # so by default it is kept as structured metadata (still filterable: | image="...").
+    local docker_image_stage=""
+    if [ "$(cfg DOCKER_IMAGE_LABEL)" != yes ]; then
+      docker_image_stage='
+  stage.structured_metadata {
+    values = { image = "" }
+  }
+
+  stage.label_drop {
+    values = ["image"]
+  }
+'
     fi
     cat > "$out/10-docker-logs.alloy" <<EOF
 discovery.docker "plugin_containers" {
@@ -1072,6 +1106,17 @@ discovery.relabel "plugin_docker_logs" {
     source_labels = ["__meta_docker_container_name"]
     regex         = "/(.*)"
     target_label  = "container"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/(.*)"
+    target_label  = "service_name"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_image"]
+    target_label  = "image"
   }
 
   rule {
@@ -1093,7 +1138,7 @@ loki.process "plugin_docker_logs" {
     older_than          = "$(cfg DROP_OLDER_HOURS)h"
     drop_counter_reason = "too_old"
   }
-}
+$docker_image_stage}
 EOF
   fi
 
@@ -1105,7 +1150,7 @@ EOF
     local -a paths=()
     IFS=',' read -ra paths <<<"$(cfg SYSTEM_LOG_PATHS)"
     for p in "${paths[@]}"; do
-      targets+="    {\"__path__\" = \"$(aq "$p")\", \"job\" = \"$(aq "$(cfg SYSTEM_JOB)")\"},
+      targets+="    {\"__path__\" = \"$(aq "$p")\", \"job\" = \"$(aq "$(cfg SYSTEM_JOB)")\", \"service_name\" = \"system\"},
 "
     done
     # Always drop this plugin's own log (shipping it would feed Alloy its own errors back when
@@ -1157,14 +1202,14 @@ loki.source.file "plugin_system_logs" {
 loki.process "plugin_system_logs" {
   forward_to = [loki.write.default.receiver]
 
-  // log_file = file name without a trailing .log, taken from the real path
+  // log_file (structured metadata, not a label) = file name without a trailing .log
   stage.regex {
     expression = "^.*/(?P<log_file>[^/]+?)(?:[.]log)?\$"
     source     = "filename"
   }
 
-  stage.labels {
-    values = { log_file = null }
+  stage.structured_metadata {
+    values = { log_file = "" }
   }
 $drop}
 EOF
@@ -1182,7 +1227,7 @@ loki.relabel "plugin_syslog" {
 
   rule {
     source_labels = ["__syslog_message_hostname"]
-    target_label  = "source_host"
+    target_label  = "host"
   }
 
   rule {
@@ -1197,7 +1242,7 @@ loki.source.syslog "plugin_syslog" {
     protocol               = "$(cfg SYSLOG_PROTO)"
     syslog_format          = "$(cfg SYSLOG_FORMAT)"
     use_incoming_timestamp = $use_ts
-    labels                 = { job = "syslog" }
+    labels                 = { job = "syslog", service_name = "syslog" }
   }
   relabel_rules = loki.relabel.plugin_syslog.rules
   forward_to    = [loki.write.default.receiver]
@@ -1216,9 +1261,38 @@ prometheus.remote_write "default" {
 $(endpoint_extras metrics)  }
   external_labels = {
     $hname = "$(aq "$host")",
+    site = "$(aq "$site")",
   }
 }
 EOF
+    if [ "$(cfg SELF_METRICS)" = yes ]; then
+      cat >> "$out/40-metrics.alloy" <<EOF
+
+// Alloy's own metrics: a dead agent shows up as a missing job="alloy" series for this host
+prometheus.exporter.self "plugin_self" { }
+
+discovery.relabel "plugin_self" {
+  targets = prometheus.exporter.self.plugin_self.targets
+
+  rule {
+    target_label = "job"
+    replacement  = "alloy"
+  }
+
+  rule {
+    target_label = "instance"
+    replacement  = "$(aq "$host")"
+  }
+}
+
+prometheus.scrape "plugin_self" {
+  targets         = discovery.relabel.plugin_self.output
+  forward_to      = [prometheus.remote_write.default.receiver]
+  scrape_interval = "$(cfg SCRAPE_INTERVAL)"
+  job_name        = "alloy"
+}
+EOF
+    fi
     if [ "$(cfg SYSTEM_METRICS)" = yes ]; then
       cat >> "$out/40-metrics.alloy" <<EOF
 
@@ -1233,6 +1307,11 @@ discovery.relabel "plugin_node" {
   rule {
     target_label = "job"
     replacement  = "$(aq "$(cfg SYSTEM_METRICS_JOB)")"
+  }
+
+  rule {
+    target_label = "instance"
+    replacement  = "$(aq "$host")"
   }
 }
 
@@ -1260,11 +1339,27 @@ discovery.relabel "plugin_cadvisor" {
     target_label = "job"
     replacement  = "$(aq "$(cfg DOCKER_METRICS_JOB)")"
   }
+
+  rule {
+    target_label = "instance"
+    replacement  = "$(aq "$host")"
+  }
+}
+
+// contract label: the container is "container" (cAdvisor calls it "name"; both are kept)
+prometheus.relabel "plugin_cadvisor" {
+  forward_to = [prometheus.remote_write.default.receiver]
+
+  rule {
+    source_labels = ["name"]
+    regex         = "(.+)"
+    target_label  = "container"
+  }
 }
 
 prometheus.scrape "plugin_cadvisor" {
   targets         = discovery.relabel.plugin_cadvisor.output
-  forward_to      = [prometheus.remote_write.default.receiver]
+  forward_to      = [prometheus.relabel.plugin_cadvisor.receiver]
   scrape_interval = "$(cfg SCRAPE_INTERVAL)"
   job_name        = "$(aq "$(cfg DOCKER_METRICS_JOB)")"
 }
@@ -1285,7 +1380,7 @@ EOF
       case "$seen" in *" $name "*) problems+="sources.conf line $row: duplicate name '$name'"$'\n'; continue;; esac
       seen+="$name "
       [ "$enabled" = yes ] || continue
-      local tgt="\"__path__\" = \"$(aq "$path")\", \"job\" = \"$(aq "$job")\"" kv
+      local tgt="\"__path__\" = \"$(aq "$path")\", \"job\" = \"$(aq "$job")\", \"service_name\" = \"$name\"" kv
       local -a lbls=()
       [ -n "$labels" ] && IFS=',' read -ra lbls <<<"$labels"
       for kv in "${lbls[@]}"; do tgt+=", \"${kv%%=*}\" = \"$(aq "${kv#*=}")\""; done
@@ -1335,8 +1430,8 @@ loki.process "plugin_src_$name" {
     source     = "filename"
   }
 
-  stage.labels {
-    values = { log_file = null }
+  stage.structured_metadata {
+    values = { log_file = "" }
   }
 $sdrop}
 EOF
@@ -1356,7 +1451,7 @@ EOF
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
   genconfig "${1:-$CONF_DIR}"
 fi]]></INLINE>
-<MD5>a16fbc9e72c431357fff40d2db726a8c</MD5>
+<MD5>e70731d9b50728666102e8b530bb76ab</MD5>
 </FILE>
 <FILE Name="/usr/local/emhttp/plugins/grafana-alloy/scripts/install-binary.sh" Mode="0755">
 <INLINE><![CDATA[#!/bin/bash

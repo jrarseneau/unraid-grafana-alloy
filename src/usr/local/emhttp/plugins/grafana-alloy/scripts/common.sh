@@ -59,6 +59,8 @@ validate_cfg() {
   local re_job='^[A-Za-z0-9_./-]{1,64}$'
   local re_lname='^[A-Za-z_][A-Za-z0-9_]{0,30}$'
   chk SERVICE          '^(yes|no)$' "must be yes or no"
+  chk SITE             '^[a-z0-9][a-z0-9_-]{0,31}$' "lowercase letters, digits, _ - (max 32)"
+  chk SELF_METRICS     '^(yes|no)$' "must be yes or no"
   chk HOST_LABEL       '^[A-Za-z0-9_.-]{0,63}$' "letters, digits, . _ - only (max 63)"
   chk HOST_LABEL_NAME  "$re_lname" "label name: letters, digits, _ (must not start with a digit)"
   chk EXTRA_LABELS     '^$|^[A-Za-z_][A-Za-z0-9_]*=[A-Za-z0-9_./:-]+(,[A-Za-z_][A-Za-z0-9_]*=[A-Za-z0-9_./:-]+)*$' "key=value pairs separated by commas (values: letters digits _ . / : -)"
@@ -210,7 +212,7 @@ validate_source_row() {
   [[ $path =~ ^/[A-Za-z0-9_./*?\ -]+$ ]]             || { echo "$name: path must be an absolute path/glob (letters digits _ . / * ? - and spaces)"; bad=1; }
   [[ $job =~ $RE_JOB ]]                              || { echo "$name: job: letters digits _ . / - (max 64)"; bad=1; }
   [[ $labels =~ $RE_LABELS ]]                        || { echo "$name: labels: key=value pairs separated by commas"; bad=1; }
-  if [[ $labels =~ (^|,)(job|filename|log_file|__[A-Za-z0-9_]*)= ]]; then echo "$name: labels may not set job, filename, log_file or names starting with __"; bad=1; fi
+  if [[ $labels =~ (^|,)(job|filename|log_file|service_name|host|site|__[A-Za-z0-9_]*)= ]]; then echo "$name: labels may not set job, service_name, host, site, filename, log_file or names starting with __"; bad=1; fi
   [[ $excl =~ $RE_RX ]]                              || { echo "$name: exclude regex has characters that are not allowed"; bad=1; }
   [[ $fromstart =~ ^(yes|no)$ ]]                     || { echo "$name: start-at-beginning must be yes or no"; bad=1; }
   [[ $drop =~ ^[0-9]{1,4}$ ]]                        || { echo "$name: drop-older hours must be 0-9999"; bad=1; }

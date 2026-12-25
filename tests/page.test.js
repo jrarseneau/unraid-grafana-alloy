@@ -113,7 +113,7 @@ const wait = (ms) => new Promise(r => setTimeout(r, ms));
   ok(f.find('select[name="LOKI_AUTH"]').val() === 'basic' && f.find('select[name="SYSTEM_TAIL_FROM_END"]').val() === 'no', 'saved selects pre-selected');
   const names = new Set(f.find('[name]').map((i, e) => e.name).get());
   ['HOST_LABEL_NAME', 'EXTRA_LABELS', 'LOKI_AUTH', 'LOKI_TENANT', 'LOKI_TLS_SKIP_VERIFY', 'LOKI_CA_FILE', 'DOCKER_JOB', 'DOCKER_APP_LABEL', 'DOCKER_IMAGE_LABEL',
-   'SYSTEM_EXCLUDE', 'SYSTEM_TAIL_FROM_END', 'METRICS_AUTH', 'METRICS_TENANT', 'HTTP_LISTEN', 'DATA_DIR', 'AUTO_UPDATE', 'AUTO_UPDATE_DELAY_DAYS'].forEach(n => ok(names.has(n), 'form has field ' + n));
+   'SYSTEM_EXCLUDE', 'SYSTEM_TAIL_FROM_END', 'METRICS_AUTH', 'METRICS_TENANT', 'HTTP_LISTEN', 'DATA_DIR', 'AUTO_UPDATE', 'AUTO_UPDATE_DELAY_DAYS', 'SITE', 'SELF_METRICS'].forEach(n => ok(names.has(n), 'form has field ' + n));
   console.log(`\nJS RESULT: ${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
 })();

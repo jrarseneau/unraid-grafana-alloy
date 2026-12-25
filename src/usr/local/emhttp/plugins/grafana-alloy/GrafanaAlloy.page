@@ -62,6 +62,12 @@ function a_sel($k, $opts) { global $cfg; $c = $cfg[$k] ?? ''; $h = ''; foreach (
 <blockquote class="inline_help"><p>Value of the host label added to every log stream and metric. Leave empty to use the server hostname.</p></blockquote>
 
 <dl>
+  <dt>Site:</dt>
+  <dd><input type="text" name="SITE" value="<?=a_val('SITE')?>" placeholder="home"></dd>
+</dl>
+<blockquote class="inline_help"><p>Where this machine lives (for example <code>home</code> or <code>vps</code>). Sent as the <code>site</code> label on every log stream and metric.</p></blockquote>
+
+<dl>
   <dt>Host label name:</dt>
   <dd><input type="text" name="HOST_LABEL_NAME" value="<?=a_val('HOST_LABEL_NAME')?>"></dd>
 </dl>
@@ -121,7 +127,7 @@ function a_sel($k, $opts) { global $cfg; $c = $cfg[$k] ?? ''; $h = ''; foreach (
   <dt>Add <code>image</code> label:</dt>
   <dd><select name="DOCKER_IMAGE_LABEL"><?=a_yn('DOCKER_IMAGE_LABEL')?></select></dd>
 </dl>
-<blockquote class="inline_help"><p>The job label value, plus optional <code>app</code> (same as container) and <code>image</code> labels. The image label changes on every container update, so it adds streams over time.</p></blockquote>
+<blockquote class="inline_help"><p>The job label value, plus optional <code>app</code> (same as container) and <code>image</code> labels. Every stream also gets <code>service_name</code> = the container name. The image is kept as structured metadata by default (filter with <code>| image="..."</code>); making it a label creates a new stream on every container update, so leave it off.</p></blockquote>
 
 <dl>
   <dt>Exclude containers (regex):</dt>
@@ -205,6 +211,11 @@ function a_sel($k, $opts) { global $cfg; $c = $cfg[$k] ?? ''; $h = ''; foreach (
   <dt>CA certificate file (metrics):</dt>
   <dd><input type="text" class="alloy-field" name="METRICS_CA_FILE" value="<?=a_val('METRICS_CA_FILE')?>"></dd>
 </dl>
+<dl>
+  <dt>Alloy self-metrics (heartbeat):</dt>
+  <dd><select name="SELF_METRICS"><?=a_yn('SELF_METRICS')?></select></dd>
+</dl>
+<blockquote class="inline_help"><p>Pushes Alloy's own metrics as <code>job="alloy"</code>. A host that stops sending them is a host whose agent is down.</p></blockquote>
 <dl>
   <dt>Host metrics (node exporter):</dt>
   <dd><select name="SYSTEM_METRICS"><?=a_yn('SYSTEM_METRICS')?></select></dd>

@@ -1,3 +1,11 @@
+###2026.12.25
+- Label contract v1: every log stream and metric carries `host`, `site` and (logs) `service_name`; `job` names the pipeline (docker, file, syslog; node, cadvisor, alloy)
+- `image` and `log_file` are now structured metadata instead of stream labels (no new stream on every container update)
+- Loki writes retry forever (`max_backoff_retries = 0`) instead of dropping batches after roughly 8-9 minutes of outage
+- Alloy self-metrics (`job="alloy"`) as a per-host heartbeat; cAdvisor `name` also exposed as `container`; metrics `instance` = host
+- Syslog receiver: `host` comes from the sender, `service_name="syslog"`
+- New settings: Site, Alloy self-metrics
+
 ###2026.12.24
 - First public release of Grafana Alloy (community) for Unraid
 - Settings page under Settings > Utilities > Grafana Alloy: Docker logs, system logs, syslog receiver, metrics

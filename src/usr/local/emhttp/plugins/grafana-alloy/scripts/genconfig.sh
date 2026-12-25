@@ -49,6 +49,7 @@ genconfig() {
   [ -n "$host" ] || host=$(hostname -s 2>/dev/null | tr -c 'A-Za-z0-9_.\n-' '_')
   [ -n "$host" ] || host=unraid
   local hname; hname=$(cfg HOST_LABEL_NAME)
+  local site; site=$(cfg SITE)
 
   # Extra static labels for every log stream: "k=v,k=v" -> Alloy object lines.
   local extra="" kv
@@ -74,9 +75,13 @@ logging {
 loki.write "default" {
   endpoint {
     url = "$(aq "$(cfg LOKI_URL)")"
+    // retry forever: with the default (10 retries, up to 5 min apart) a Loki outage of
+    // roughly 8-9 minutes would DROP batches. Sources back-pressure instead.
+    max_backoff_retries = 0
 $(endpoint_extras loki)  }
   external_labels = {
     $hname = "$(aq "$host")",
+    site = "$(aq "$site")",
 $extra  }
 }
 EOF
@@ -93,14 +98,6 @@ EOF
   }
 "
     fi
-    if [ "$(cfg DOCKER_IMAGE_LABEL)" = yes ]; then
-      rules+="
-  rule {
-    source_labels = [\"__meta_docker_container_image\"]
-    target_label  = \"image\"
-  }
-"
-    fi
     if [ -n "$(cfg DOCKER_EXCLUDE)" ]; then
       rules+="
   rule {
@@ -109,6 +106,20 @@ EOF
     action        = \"drop\"
   }
 "
+    fi
+    # image changes on every container update; as a label it would create a new stream each time,
+    # so by default it is kept as structured metadata (still filterable: | image="...").
+    local docker_image_stage=""
+    if [ "$(cfg DOCKER_IMAGE_LABEL)" != yes ]; then
+      docker_image_stage='
+  stage.structured_metadata {
+    values = { image = "" }
+  }
+
+  stage.label_drop {
+    values = ["image"]
+  }
+'
     fi
     cat > "$out/10-docker-logs.alloy" <<EOF
 discovery.docker "plugin_containers" {
@@ -122,6 +133,17 @@ discovery.relabel "plugin_docker_logs" {
     source_labels = ["__meta_docker_container_name"]
     regex         = "/(.*)"
     target_label  = "container"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/(.*)"
+    target_label  = "service_name"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_image"]
+    target_label  = "image"
   }
 
   rule {
@@ -143,7 +165,7 @@ loki.process "plugin_docker_logs" {
     older_than          = "$(cfg DROP_OLDER_HOURS)h"
     drop_counter_reason = "too_old"
   }
-}
+$docker_image_stage}
 EOF
   fi
 
@@ -155,7 +177,7 @@ EOF
     local -a paths=()
     IFS=',' read -ra paths <<<"$(cfg SYSTEM_LOG_PATHS)"
     for p in "${paths[@]}"; do
-      targets+="    {\"__path__\" = \"$(aq "$p")\", \"job\" = \"$(aq "$(cfg SYSTEM_JOB)")\"},
+      targets+="    {\"__path__\" = \"$(aq "$p")\", \"job\" = \"$(aq "$(cfg SYSTEM_JOB)")\", \"service_name\" = \"system\"},
 "
     done
     # Always drop this plugin's own log (shipping it would feed Alloy its own errors back when
@@ -207,14 +229,14 @@ loki.source.file "plugin_system_logs" {
 loki.process "plugin_system_logs" {
   forward_to = [loki.write.default.receiver]
 
-  // log_file = file name without a trailing .log, taken from the real path
+  // log_file (structured metadata, not a label) = file name without a trailing .log
   stage.regex {
     expression = "^.*/(?P<log_file>[^/]+?)(?:[.]log)?\$"
     source     = "filename"
   }
 
-  stage.labels {
-    values = { log_file = null }
+  stage.structured_metadata {
+    values = { log_file = "" }
   }
 $drop}
 EOF
@@ -232,7 +254,7 @@ loki.relabel "plugin_syslog" {
 
   rule {
     source_labels = ["__syslog_message_hostname"]
-    target_label  = "source_host"
+    target_label  = "host"
   }
 
   rule {
@@ -247,7 +269,7 @@ loki.source.syslog "plugin_syslog" {
     protocol               = "$(cfg SYSLOG_PROTO)"
     syslog_format          = "$(cfg SYSLOG_FORMAT)"
     use_incoming_timestamp = $use_ts
-    labels                 = { job = "syslog" }
+    labels                 = { job = "syslog", service_name = "syslog" }
   }
   relabel_rules = loki.relabel.plugin_syslog.rules
   forward_to    = [loki.write.default.receiver]
@@ -266,9 +288,38 @@ prometheus.remote_write "default" {
 $(endpoint_extras metrics)  }
   external_labels = {
     $hname = "$(aq "$host")",
+    site = "$(aq "$site")",
   }
 }
 EOF
+    if [ "$(cfg SELF_METRICS)" = yes ]; then
+      cat >> "$out/40-metrics.alloy" <<EOF
+
+// Alloy's own metrics: a dead agent shows up as a missing job="alloy" series for this host
+prometheus.exporter.self "plugin_self" { }
+
+discovery.relabel "plugin_self" {
+  targets = prometheus.exporter.self.plugin_self.targets
+
+  rule {
+    target_label = "job"
+    replacement  = "alloy"
+  }
+
+  rule {
+    target_label = "instance"
+    replacement  = "$(aq "$host")"
+  }
+}
+
+prometheus.scrape "plugin_self" {
+  targets         = discovery.relabel.plugin_self.output
+  forward_to      = [prometheus.remote_write.default.receiver]
+  scrape_interval = "$(cfg SCRAPE_INTERVAL)"
+  job_name        = "alloy"
+}
+EOF
+    fi
     if [ "$(cfg SYSTEM_METRICS)" = yes ]; then
       cat >> "$out/40-metrics.alloy" <<EOF
 
@@ -283,6 +334,11 @@ discovery.relabel "plugin_node" {
   rule {
     target_label = "job"
     replacement  = "$(aq "$(cfg SYSTEM_METRICS_JOB)")"
+  }
+
+  rule {
+    target_label = "instance"
+    replacement  = "$(aq "$host")"
   }
 }
 
@@ -310,11 +366,27 @@ discovery.relabel "plugin_cadvisor" {
     target_label = "job"
     replacement  = "$(aq "$(cfg DOCKER_METRICS_JOB)")"
   }
+
+  rule {
+    target_label = "instance"
+    replacement  = "$(aq "$host")"
+  }
+}
+
+// contract label: the container is "container" (cAdvisor calls it "name"; both are kept)
+prometheus.relabel "plugin_cadvisor" {
+  forward_to = [prometheus.remote_write.default.receiver]
+
+  rule {
+    source_labels = ["name"]
+    regex         = "(.+)"
+    target_label  = "container"
+  }
 }
 
 prometheus.scrape "plugin_cadvisor" {
   targets         = discovery.relabel.plugin_cadvisor.output
-  forward_to      = [prometheus.remote_write.default.receiver]
+  forward_to      = [prometheus.relabel.plugin_cadvisor.receiver]
   scrape_interval = "$(cfg SCRAPE_INTERVAL)"
   job_name        = "$(aq "$(cfg DOCKER_METRICS_JOB)")"
 }
@@ -335,7 +407,7 @@ EOF
       case "$seen" in *" $name "*) problems+="sources.conf line $row: duplicate name '$name'"$'\n'; continue;; esac
       seen+="$name "
       [ "$enabled" = yes ] || continue
-      local tgt="\"__path__\" = \"$(aq "$path")\", \"job\" = \"$(aq "$job")\"" kv
+      local tgt="\"__path__\" = \"$(aq "$path")\", \"job\" = \"$(aq "$job")\", \"service_name\" = \"$name\"" kv
       local -a lbls=()
       [ -n "$labels" ] && IFS=',' read -ra lbls <<<"$labels"
       for kv in "${lbls[@]}"; do tgt+=", \"${kv%%=*}\" = \"$(aq "${kv#*=}")\""; done
@@ -385,8 +457,8 @@ loki.process "plugin_src_$name" {
     source     = "filename"
   }
 
-  stage.labels {
-    values = { log_file = null }
+  stage.structured_metadata {
+    values = { log_file = "" }
   }
 $sdrop}
 EOF

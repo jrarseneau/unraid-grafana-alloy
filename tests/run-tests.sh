@@ -143,12 +143,14 @@ BODIES="$SB/loki-decoded.txt"
 [ -s "$BODIES" ] && ok "mock Loki received pushes ($(wc -l < "$SB/loki-posts.log") POSTs)" || bad "no pushes received"
 grep -q '/loki/api/v1/push' "$SB/loki-posts.log" 2>/dev/null && ok "pushes hit /loki/api/v1/push" || bad "wrong push path"
 grep -aq 'plugin-test-line' "$BODIES" && ok "system log line shipped" || bad "system log line missing"
-grep -aq 'job="system"' "$BODIES" && grep -aq 'log_file="fake"' "$BODIES" && ok "system labels job/log_file present" || bad "system labels missing"
+grep -aq 'job="file"' "$BODIES" && grep -aq 'service_name="system"' "$BODIES" && grep -aq 'site="home"' "$BODIES" && ok "system stream labels: job=file, service_name=system, site" || bad "system labels missing"
+grep -aq -- '^log_file$' "$BODIES" && grep -aq -- '^fake$' "$BODIES" && ! grep -aq 'log_file="fake"' "$BODIES" && ok "log_file is structured metadata, not a label" || bad "log_file not structured metadata"
 grep -aq 'host="testhost"' "$BODIES" && ok "host external label present" || bad "host label missing"
 grep -aq 'plugin-syslog-test' "$BODIES" && ok "syslog listener message shipped" || bad "syslog message missing"
-grep -aq 'source_host="udm-test"' "$BODIES" && grep -aq 'app="sshd"' "$BODIES" && grep -aq 'job="syslog"' "$BODIES" && ok "syslog source_host/app/job labels" || bad "syslog labels missing"
+grep -aq 'host="udm-test"' "$BODIES" && grep -aq 'app="sshd"' "$BODIES" && grep -aq 'job="syslog"' "$BODIES" && grep -aq 'service_name="syslog"' "$BODIES" && ! grep -aq 'source_host=' "$BODIES" && ok "syslog: host=<sender>, app, job=syslog, service_name=syslog (sender beats the local host label)" || bad "syslog labels missing"
 if [ -n "$DOCKER_TEST" ]; then
-  grep -aq 'container="alloy-plugin-test"' "$BODIES" && grep -aq 'job="docker"' "$BODIES" && grep -aq 'docker-test-line' "$BODIES" && ok "docker logs shipped with container/job labels" || bad "docker logs missing"
+  grep -aq 'container="alloy-plugin-test"' "$BODIES" && grep -aq 'job="docker"' "$BODIES" && grep -aq 'service_name="alloy-plugin-test"' "$BODIES" && grep -aq 'docker-test-line' "$BODIES" && ok "docker logs shipped with container/service_name/job labels" || bad "docker logs missing"
+! grep -aq 'image="busybox"' "$BODIES" && grep -aq -- '^busybox$' "$BODIES" && ok "image is structured metadata, not a stream label (no stream churn on updates)" || bad "image still a label or missing"
 else echo "  SKIP  docker logs (no usable docker)"; fi
 P1=$(cat "$SB/alloy.pid")
 check "reload works"                               "$RC" reload
@@ -204,7 +206,7 @@ D="$SB/preset-decoded.txt"
 grep -aq 'hostname="testhost"' "$D"            && ok "custom host label name (hostname)"        || bad "hostname label missing"
 grep -aq 'namespace="unraid"' "$D"             && ok "extra label namespace=unraid"             || bad "namespace label missing"
 grep -aq 'job="unraid/system"' "$D"            && ok "custom system job label"                  || bad "system job missing"
-grep -aq 'log_file="nginx"' "$D" && grep -aq 'log_file="syslog"' "$D" && ok "log_file derived per file from a glob" || bad "per-file log_file labels missing"
+grep -aq -- '^nginx$' "$D" && grep -aq -- '^syslog$' "$D" && ! grep -aq 'log_file="' "$D" && ok "log_file (structured metadata) derived per file from a glob" || bad "per-file log_file metadata missing"
 grep -aq 'late-file-content-OK' "$D" && ok "a file created after start is picked up by the glob" || bad "glob did not pick up a new file"
 grep -aq 'nginx-log-content-OK' "$D" && grep -aq 'plain-syslog-content-OK' "$D" && ok "glob files shipped from start of file (tail_from_end=no)" || bad "glob content missing"
 ! grep -aq 'MUST-NOT' "$D"                     && ok "rotated/gz/btmp files excluded by regex"  || bad "excluded file content leaked"
@@ -214,6 +216,7 @@ grep -aq 'app="alloy-plugin-test"' "$D"        && ok "docker app label"         
 grep -aq 'image="' "$D"                        && ok "docker image label"                       || bad "image label missing"
 fi
 grep -q '/api/v1/write' "$SB/loki-posts.log"   && ok "metrics remote_write posted"              || bad "no metrics push"
+grep -aq 'alloy' "$SB/loki-bodies.bin" && ok "self-metrics job=alloy is pushed (missing series = dead agent)" || bad "no alloy self-metrics"
 grep -aq 'custom_node' "$D" && ! grep -aq 'integrations/unix' "$D" && ok "metrics job label is the configured one (not integrations/unix)" || bad "metrics job label wrong: $(grep -a -o 'integrations/[a-z]*' "$D" | sort -u | tr '\n' ' ')"
 grep -q 'grafana-alloy\[\.\]log' "$SB/run/conf/20-system-logs.alloy" && ok "the plugin's own log is always excluded from shipping" || bad "own log not excluded"
 grep -aq 'job="legacy"\|legacy' "$D"           && ok "custom fragment forwards to prometheus.remote_write.default" || bad "legacy fragment metrics missing"
@@ -320,7 +323,7 @@ A="$SB/auth-decoded.txt"
 grep -aq 'app="nzbget"' "$A" && grep -aq 'container="nzbget"' "$A" && grep -aq 'job="apps/nzbget"' "$A" && ok "source row labels applied (app, container, job)" || bad "source labels missing"
 grep -aq 'nzb-line-OK' "$A" && ok "source file shipped" || bad "source file content missing"
 grep -aq 'spaced-path-line-OK' "$A" && grep -aq 'app="plex"' "$A" && ok "a path containing spaces works (Plex-style)" || bad "path with spaces not shipped"
-grep -aq 'log_file="nzbget-1"' "$A" && ok "source log_file label derived from the real file name" || bad "source log_file missing"
+grep -aq -- '^nzbget-1$' "$A" && ! grep -aq 'log_file="' "$A" && ok "source log_file (structured metadata) derived from the real file name" || bad "source log_file missing"
 ! grep -aq 'MUST-NOT-SHIP' "$A" && ok "source exclude regex and disabled rows respected" || bad "excluded/disabled source content shipped"
 grep -aq 'authhost' "$A" && ok "host label set" || bad "host label missing"
 "$RC" stop >/dev/null 2>&1
@@ -412,6 +415,46 @@ for i in $(seq 1 60); do "$RC" update-status | grep -q '"updating":false' && bre
 "$RC" stop >/dev/null 2>&1
 kill $GHPID 2>/dev/null
 export ALLOY_BIN="$ALLOY_TEST_BIN"; unset ALLOY_UPDATE_API ALLOY_UPDATE_DL ALLOY_UPDATE_HEALTH_TIMEOUT ALLOY_NOTIFY
+
+echo "== 8. Loki outage: retry forever vs default (shortened backoff)"
+RT="$SB/retry"; mkdir -p "$RT/logs"
+python3 -I - "$SB" <<'PY' &
+import sys, http.server, os
+sb = sys.argv[1]
+class H(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def do_GET(self):
+        self.send_response(200); self.end_headers(); self.wfile.write(b"ready")
+    def do_POST(self):
+        n = int(self.headers.get("Content-Length", 0)); body = self.rfile.read(n)
+        if os.path.exists(sb + "/retry/down"):
+            self.send_response(503); self.end_headers(); return
+        with open(sb + "/retry/bodies.bin", "ab") as f: f.write(body + b"\n--END--\n")
+        self.send_response(204); self.end_headers()
+http.server.ThreadingHTTPServer(("127.0.0.1", 3197), H).serve_forever()
+PY
+RMOCK=$!; sleep 1
+run_outage() { # <label> <sed script applied to generated 00-base.alloy>
+  local lab=$1 sedscr=$2
+  rm -rf "$RT"/data-"$lab" "$RT"/conf-"$lab" "$RT"/bodies.bin "$RT"/logs/*; touch "$RT/down"
+  setcfg "${BASE[@]}" LOKI_URL=http://127.0.0.1:3197/loki/api/v1/push DOCKER_LOGS=no SYSTEM_LOGS=yes "SYSTEM_LOG_PATHS=$RT/logs/*.log" SYSTEM_TAIL_FROM_END=no HTTP_LISTEN=127.0.0.1:12397
+  "$SRC/scripts/genconfig.sh" "$RT/conf-$lab" >/dev/null
+  sed -i "$sedscr" "$RT/conf-$lab/00-base.alloy"
+  echo "outage-line-$lab" > "$RT/logs/a.log"
+  "$ALLOY_TEST_BIN" run "$RT/conf-$lab" --storage.path="$RT/data-$lab" --server.http.listen-addr=127.0.0.1:12397 --disable-reporting >"$RT/alloy-$lab.log" 2>&1 &
+  local ap=$!
+  sleep 12          # outage lasts far longer than the (shortened) retry budget
+  rm -f "$RT/down"  # Loki comes back
+  sleep 14
+  kill $ap 2>/dev/null; wait $ap 2>/dev/null
+  python3 -I "$HERE/tests/decode_bodies.py" "$RT/bodies.bin" 2>/dev/null | grep -aq "outage-line-$lab"
+}
+# shorten backoff so the test takes seconds, not 9 minutes
+SHORT='s/max_backoff_retries = 0/max_backoff_period = "1s"\n    min_backoff_period = "200ms"\n    max_backoff_retries = 0/'
+CTRL='s/max_backoff_retries = 0/max_backoff_period = "1s"\n    min_backoff_period = "200ms"\n    max_backoff_retries = 5/'
+run_outage control "$CTRL"  && bad "control (finite retries) unexpectedly delivered after the outage" || ok "control: with finite retries the batch is dropped during a long outage (the default behaviour we are fixing)"
+run_outage fixed "$SHORT"   && ok "retry forever: the line sent during the outage is delivered once Loki is back" || bad "retry forever did not deliver after the outage"
+kill $RMOCK 2>/dev/null
 
 kill $MOCK 2>/dev/null
 "$RC" stop >/dev/null 2>&1
